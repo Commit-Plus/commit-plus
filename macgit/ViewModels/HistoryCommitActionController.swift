@@ -189,10 +189,10 @@ final class HistoryCommitActionController {
         let dependencies = dependencies
         dependencies.runOperation("Squashing \(commits.count) commits...") { await self.executeSquash(commits: commits, message: message, dependencies: dependencies) }
     }
-    func createTag(_ commit: Commit, name: String) {
+    func createTag(_ commit: Commit, name: String, message: String? = nil) {
         let dependencies = dependencies
         guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return }
-        dependencies.runOperation("Creating tag \(name)...") { await self.executeCreateTag(commit, name: name, dependencies: dependencies) }
+        dependencies.runOperation("Creating tag \(name)...") { await self.executeCreateTag(commit, name: name, message: message, dependencies: dependencies) }
     }
     func createBranch(_ commit: Commit, name: String, checkout: Bool) {
         let dependencies = dependencies
@@ -400,15 +400,15 @@ final class HistoryCommitActionController {
         }
     }
 
-    private func executeCreateTag(_ commit: Commit, name tagNameInput: String, dependencies: Dependencies) async {
+    private func executeCreateTag(_ commit: Commit, name tagNameInput: String, message: String?, dependencies: Dependencies) async {
         let name = tagNameInput.trimmingCharacters(in: .whitespaces)
         guard !name.isEmpty else { return }
         do {
             try await GitStatusService.shared.createTag(
                 name: name,
                 commit: commit.hash,
-                annotated: false,
-                message: nil,
+                annotated: message != nil,
+                message: message,
                 in: dependencies.repositoryURL
             )
             dismiss()

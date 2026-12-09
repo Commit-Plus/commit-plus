@@ -5,6 +5,12 @@ struct HistoryTagSheet: View {
     let commit: Commit
     let controller: HistoryCommitActionController
     @State private var tagNameInput = ""
+    @State private var isAnnotated = false
+    @State private var annotationText = ""
+
+    private var annotationMessage: String? {
+        TagCreationPolicy.annotationMessage(isAnnotated: isAnnotated, text: annotationText)
+    }
 
     var body: some View {
         VStack(spacing: 16) {
@@ -19,6 +25,9 @@ struct HistoryTagSheet: View {
                     .textFieldStyle(.roundedBorder)
             }
 
+            TagAnnotationFields(isAnnotated: $isAnnotated, message: $annotationText)
+                .frame(maxWidth: .infinity, alignment: .leading)
+
             HStack(spacing: 12) {
                 Spacer()
                 Button("Cancel", role: .cancel) {
@@ -27,10 +36,11 @@ struct HistoryTagSheet: View {
                 .keyboardShortcut(.cancelAction)
 
                 Button("Create Tag") {
-                    controller.createTag(commit, name: tagNameInput)
+                    controller.createTag(commit, name: tagNameInput, message: annotationMessage)
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(tagNameInput.trimmingCharacters(in: .whitespaces).isEmpty)
+                .disabled(!TagCreationPolicy.canSubmit(
+                    name: tagNameInput, source: .workingCopyParent, annotationMessage: annotationMessage))
             }
         }
         .padding(24)

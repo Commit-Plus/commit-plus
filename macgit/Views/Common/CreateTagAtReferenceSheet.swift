@@ -5,10 +5,16 @@ struct CreateTagAtReferenceSheet: View {
     let startPoint: TagStartPoint
     @Binding var name: String
     let onCancel: () -> Void
-    let onCreate: @MainActor (String) async throws -> Void
+    let onCreate: @MainActor (_ name: String, _ message: String?) async throws -> Void
     let onCompleted: () -> Void
     @State private var isCreating = false
     @State private var errorMessage: String?
+    @State private var isAnnotated = false
+    @State private var annotationText = ""
+
+    private var annotationMessage: String? {
+        TagCreationPolicy.annotationMessage(isAnnotated: isAnnotated, text: annotationText)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -19,6 +25,8 @@ struct CreateTagAtReferenceSheet: View {
                 ? "Starting branch: \(startPoint.message)"
                 : "Create tag from commit: \(startPoint.message) - \(startPoint.shortHash)")
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            TagAnnotationFields(isAnnotated: $isAnnotated, message: $annotationText)
+                .disabled(isCreating)
             if let errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(.red).textSelection(.enabled)
@@ -35,16 +43,22 @@ struct CreateTagAtReferenceSheet: View {
                         errorMessage = "Enter a tag name that does not begin with a hyphen."
                         return
                     }
+                    let message = annotationMessage
+                    if let message, message.isEmpty {
+                        errorMessage = "Enter a message for the annotated tag."
+                        return
+                    }
                     isCreating = true
                     errorMessage = nil
                     Task {
                         defer { isCreating = false }
-                        do { try await onCreate(tagName); onCompleted() }
+                        do { try await onCreate(tagName, message); onCompleted() }
                         catch { errorMessage = error.localizedDescription }
                     }
                 }
                 .keyboardShortcut(.defaultAction)
-                .disabled(isCreating || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                .disabled(isCreating || !TagCreationPolicy.canSubmit(
+                    name: name, source: .workingCopyParent, annotationMessage: annotationMessage))
             }
         }
         .padding(24).frame(minWidth: 360, idealWidth: 420)

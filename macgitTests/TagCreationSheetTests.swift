@@ -38,4 +38,23 @@ final class TagCreationSheetTests: XCTestCase {
         XCTAssertTrue(TagCreationPolicy.canSubmit(name: request.name, source: source))
         XCTAssertFalse(TagCreationPolicy.canSubmit(name: "release", source: .specified("  ")))
     }
+
+    func testLightweightTagHasNoMessage() {
+        XCTAssertNil(TagCreationPolicy.annotationMessage(isAnnotated: false, text: "ignored"))
+        let request = TagCreationRequest(name: "v1", source: .workingCopyParent, pushRemote: nil)
+        XCTAssertFalse(request.isAnnotated)
+    }
+
+    func testAnnotatedTagRequiresNonEmptyMessage() {
+        let empty = TagCreationPolicy.annotationMessage(isAnnotated: true, text: "  \n ")
+        XCTAssertEqual(empty, "")
+        XCTAssertFalse(TagCreationPolicy.canSubmit(name: "v2.5.3", source: .workingCopyParent, annotationMessage: empty))
+
+        let message = TagCreationPolicy.annotationMessage(isAnnotated: true, text: " Meet 2.5.3 \n")
+        XCTAssertEqual(message, "Meet 2.5.3")
+        XCTAssertTrue(TagCreationPolicy.canSubmit(name: "v2.5.3", source: .workingCopyParent, annotationMessage: message))
+
+        let request = TagCreationRequest(name: "v2.5.3", source: .workingCopyParent, pushRemote: nil, message: message)
+        XCTAssertTrue(request.isAnnotated)
+    }
 }

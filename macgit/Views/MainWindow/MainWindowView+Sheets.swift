@@ -171,8 +171,8 @@ extension MainWindowView {
         CreateTagAtReferenceSheet(
             startPoint: startPoint, name: $tagNameInput,
             onCancel: { tagStartPoint = nil },
-            onCreate: { name in
-                try await createTagAtReference(name: name, startPoint: startPoint)
+            onCreate: { name, message in
+                try await createTagAtReference(name: name, message: message, startPoint: startPoint)
             },
             onCompleted: {
                 tagStartPoint = nil

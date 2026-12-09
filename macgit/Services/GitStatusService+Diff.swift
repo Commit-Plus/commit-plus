@@ -584,6 +584,9 @@ extension GitStatusService {
     }
 
     func createTag(name: String, commit: String, annotated: Bool, message: String?, in repositoryURL: URL) async throws {
+        if annotated, (message ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            throw GitError.commandFailed("An annotated tag requires a message.")
+        }
         var arguments = ["tag"]
         if annotated {
             arguments.append("-a")

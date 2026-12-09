@@ -26,6 +26,10 @@ struct TagCreationRequest: Equatable {
     let name: String
     let source: TagCommitSource
     let pushRemote: String?
+    /// Annotation message; `nil` creates a lightweight tag.
+    var message: String? = nil
+
+    var isAnnotated: Bool { message != nil }
 
     var commitReference: String {
         switch source {
@@ -38,12 +42,53 @@ struct TagCreationRequest: Equatable {
 }
 
 enum TagCreationPolicy {
-    static func canSubmit(name: String, source: TagCommitSource) -> Bool {
+    static func canSubmit(name: String, source: TagCommitSource, annotationMessage: String? = nil) -> Bool {
         guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        if let annotationMessage, annotationMessage.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return false
+        }
         if case .specified(let commit) = source {
             return !commit.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }
         return true
+    }
+
+    /// Returns the annotation message to pass to git, or `nil` for a lightweight tag.
+    static func annotationMessage(isAnnotated: Bool, text: String) -> String? {
+        guard isAnnotated else { return nil }
+        return text.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+}
+
+/// Toggle plus message editor shared by the tag creation sheets.
+struct TagAnnotationFields: View {
+    @Binding var isAnnotated: Bool
+    @Binding var message: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Toggle("Annotated tag", isOn: $isAnnotated)
+                .toggleStyle(.checkbox)
+            if isAnnotated {
+                TextEditor(text: $message)
+                    .font(.system(size: 13))
+                    .scrollContentBackground(.hidden)
+                    .padding(4)
+                    .frame(minHeight: 64, maxHeight: 120)
+                    .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 6))
+                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(Color(nsColor: .separatorColor)))
+                    .overlay(alignment: .topLeading) {
+                        if message.isEmpty {
+                            Text("Tag message (required)")
+                                .font(.system(size: 13))
+                                .foregroundStyle(.tertiary)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .allowsHitTesting(false)
+                        }
+                    }
+            }
+        }
     }
 }
 
@@ -64,6 +109,8 @@ struct TagSheetView: View {
     @State private var commitIDError: String?
     @State private var isResolvingCommitID = false
     @State private var commitValidationTask: Task<Void, Never>?
+    @State private var isAnnotated = false
+    @State private var annotationText = ""
     @State private var pushTag = false
     @State private var remotes: [String] = []
     @State private var selectedRemote = ""
@@ -72,7 +119,11 @@ struct TagSheetView: View {
     @FocusState private var isCommitIDFocused: Bool
 
     private var canSubmit: Bool {
-        TagCreationPolicy.canSubmit(name: tagName, source: source) && hasValidSelectedCommit
+        TagCreationPolicy.canSubmit(
+            name: tagName,
+            source: source,
+            annotationMessage: TagCreationPolicy.annotationMessage(isAnnotated: isAnnotated, text: annotationText)
+        ) && hasValidSelectedCommit
     }
 
     private var hasValidSelectedCommit: Bool {
@@ -183,6 +234,8 @@ struct TagSheetView: View {
                 }
             }
 
+            TagAnnotationFields(isAnnotated: $isAnnotated, message: $annotationText)
+
             HStack(spacing: 8) {
                 Toggle("Push tag:", isOn: $pushTag)
                     .toggleStyle(.checkbox)
@@ -282,7 +335,8 @@ struct TagSheetView: View {
         let request = TagCreationRequest(
             name: tagName.trimmingCharacters(in: .whitespacesAndNewlines),
             source: source,
-            pushRemote: pushTag ? selectedRemote : nil
+            pushRemote: pushTag ? selectedRemote : nil,
+            message: TagCreationPolicy.annotationMessage(isAnnotated: isAnnotated, text: annotationText)
         )
 
         onRunRepositoryOperation("Creating tag \(request.name)...") {

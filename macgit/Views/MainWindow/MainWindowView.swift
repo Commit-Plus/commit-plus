@@ -2859,7 +2859,7 @@ struct MainWindowView: View {
         }
     }
 
-    func createTagAtReference(name: String, startPoint: TagStartPoint) async throws {
+    func createTagAtReference(name: String, message: String? = nil, startPoint: TagStartPoint) async throws {
         let reference: String
         if startPoint.isBranch {
             guard let hash = await GitStatusService.shared.tipHash(for: startPoint.hash, in: repositoryURL) else {
@@ -2870,7 +2870,7 @@ struct MainWindowView: View {
             reference = startPoint.hash
         }
         try await GitStatusService.shared.createTag(
-            name: name, commit: reference, annotated: false, message: nil, in: repositoryURL
+            name: name, commit: reference, annotated: message != nil, message: message, in: repositoryURL
         )
     }
 
@@ -2878,8 +2878,8 @@ struct MainWindowView: View {
         try await GitStatusService.shared.createTag(
             name: request.name,
             commit: request.commitReference,
-            annotated: false,
-            message: nil,
+            annotated: request.isAnnotated,
+            message: request.message,
             in: repositoryURL
         )
 
