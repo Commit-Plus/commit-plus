@@ -3,7 +3,7 @@
 ## Context
 
 - Gates call `FeatureAccessController.decision(for:entitlement:repositoryVisibility:)` with `AccountSessionController.entitlement`.
-- That same `entitlement` also decides cloud sync (`settingsSyncEnabled`, `cloudSyncUID`) and Commit+ AI (`CommitPlusAISelectionPolicy` in `macgitApp`).
+- That same `entitlement` also decides cloud sync (`settingsSyncEnabled`, `cloudSyncUID`).
 - Many call sites check `account == nil` before evaluating the gate and ask for sign-in; `macgitApp` passes `.free` to the BYOK gate when signed out.
 - `JiraConnectionController` stores its connection under the Commit+ UID and refuses to connect without one.
 - The website uses Polar for subscriptions and only treats the monthly and annual products as Pro (`isProProduct`).
@@ -18,7 +18,7 @@
 ## Decisions
 
 ### Two entitlements, one owner
-`AccountSessionController` keeps `entitlement` (account only) and publishes a new `featureEntitlement`: the account entitlement if it has Pro access, else a Pro entitlement with source `.license` if the license is usable, else the account entitlement. Feature gates move to `featureEntitlement`; sync and Commit+ AI stay on `entitlement`.
+`AccountSessionController` keeps `entitlement` (account only) and publishes a new `featureEntitlement`: the account entitlement if it has Pro access, else a Pro entitlement with source `.license` if the license is usable, else the account entitlement. Feature gates move to `featureEntitlement`; sync stays on `entitlement`.
 
 Alternative: merge the license into `entitlement`. Rejected: every cloud path would need a new exclusion, and a missed one leaks paid cloud service.
 
@@ -47,7 +47,7 @@ The pricing page links a separate lifetime checkout link (success URL `/checkout
 - [Promotion codes with no product restriction would discount lifetime] → restrict discounts to the subscription products before launch.
 - [A buyer loses a Mac and cannot free its slot] → verify in sandbox that the Polar customer portal can remove activations; if not, support removes them from the Polar dashboard and the limit message says so.
 - [Refund leaves the key working] → verify that refunding revokes the benefit in sandbox; document the step in the refund procedure.
-- [Lifetime cannibalizes subscriptions] → price at about twice the annual plan; sync and Commit+ AI stay subscription-only.
+- [Lifetime cannibalizes subscriptions] → price at about twice the annual plan; sync stays subscription-only.
 - [Some gate is missed and still reads account entitlement] → tests cover each `PlanFeature`, plus a search for remaining `.entitlement` call sites.
 - [Keychain state can be edited, or the check removed from a fork] → accepted.
 

@@ -18,12 +18,11 @@
 
 import SwiftUI
 
-struct AICommitMessageAccessGateModifier: ViewModifier {
+struct AIAccessGateModifier: ViewModifier {
     @EnvironmentObject private var accountController: AccountSessionController
     @EnvironmentObject private var featureAccessController: FeatureAccessController
     @Binding var isRequested: Bool
     let feature: PlanFeature
-    let requiresProAccess: Bool
     let onAuthorized: () -> Void
 
     @State private var showingLoginRequired = false
@@ -62,21 +61,14 @@ struct AICommitMessageAccessGateModifier: ViewModifier {
     }
 
     private func authorizeRequest() {
-        guard requiresProAccess else {
-            onAuthorized()
-            return
-        }
-
-        // Only Commit+ AI requires Pro for commit messages, and a license never includes it.
-        let usesCommitPlusAI = feature == .aiCommitMessage
-        guard accountController.account != nil || (!usesCommitPlusAI && accountController.hasLicenseAccess) else {
+        guard accountController.account != nil || accountController.hasLicenseAccess else {
             showingLoginRequired = true
             return
         }
 
         switch featureAccessController.decision(
             for: feature,
-            entitlement: usesCommitPlusAI ? accountController.entitlement : accountController.featureEntitlement
+            entitlement: accountController.featureEntitlement
         ) {
         case .allowed:
             onAuthorized()
@@ -116,27 +108,13 @@ struct AICommitMessageAccessGateModifier: ViewModifier {
 }
 
 extension View {
-    func aiCommitMessageAccessGate(
-        isRequested: Binding<Bool>,
-        requiresProAccess: Bool,
-        onAuthorized: @escaping () -> Void
-    ) -> some View {
-        modifier(AICommitMessageAccessGateModifier(
-            isRequested: isRequested,
-            feature: .aiCommitMessage,
-            requiresProAccess: requiresProAccess,
-            onAuthorized: onAuthorized
-        ))
-    }
-
     func aiConflictResolutionAccessGate(
         isRequested: Binding<Bool>,
         onAuthorized: @escaping () -> Void
     ) -> some View {
-        modifier(AICommitMessageAccessGateModifier(
+        modifier(AIAccessGateModifier(
             isRequested: isRequested,
             feature: .aiConflictResolution,
-            requiresProAccess: true,
             onAuthorized: onAuthorized
         ))
     }

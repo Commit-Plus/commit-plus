@@ -32,12 +32,11 @@ struct AIProviderRegistry: Sendable {
         credentialStore: any AIProviderCredentialStore = KeychainAIProviderCredentialStore(),
         modelStore: any AIProviderModelStore = UserDefaultsAIProviderModelStore(),
         httpClient: any AIProviderHTTPClient = URLSessionAIProviderHTTPClient(),
-        managedProvider: CommitPlusAIProvider? = nil,
         chatGPTSession: ChatGPTAccountSession? = nil,
         chatGPTCodexSession: ChatGPTAccountSession? = nil,
         copilotSession: GitHubCopilotAccountSession? = nil
     ) -> Self {
-        var providers: [any CommitMessageAIProvider] = [
+        let providers: [any CommitMessageAIProvider] = [
             AppleIntelligenceCommitMessageProvider(),
             OpenAICommitMessageProvider(
                 credentialStore: credentialStore,
@@ -89,7 +88,6 @@ struct AIProviderRegistry: Sendable {
                 httpClient: httpClient
             ),
         ]
-        if let managedProvider { providers.insert(managedProvider, at: 1) }
         return Self(providers: providers)
     }
 }

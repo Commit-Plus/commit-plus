@@ -24,7 +24,6 @@ struct AIProviderID: RawRepresentable, Hashable, Codable, Sendable {
         self.rawValue = rawValue
     }
 
-    static let commitPlusAI = Self(rawValue: "commit-plus-ai")
     static let appleIntelligence = Self(rawValue: "apple-intelligence")
     static let openAI = Self(rawValue: "openai")
     static let chatGPTSubscription = Self(rawValue: "chatgpt-subscription")

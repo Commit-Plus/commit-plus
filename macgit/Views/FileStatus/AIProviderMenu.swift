@@ -81,7 +81,6 @@ struct AIProviderMenu: View {
     }
 
     private func menuTitle(for descriptor: AIProviderDescriptor) -> String {
-        if descriptor.billing == .commitPlus { return "\(descriptor.displayName) — Pro" }
         if descriptor.id == .appleIntelligence {
             return "\(descriptor.displayName) — On-device"
         }
@@ -89,11 +88,6 @@ struct AIProviderMenu: View {
     }
 
     private func menuHelp(for descriptor: AIProviderDescriptor) -> String {
-        if descriptor.billing == .commitPlus {
-            return controller.canSelect(descriptor, restrictedProviderAccess: restrictedProviderAccess)
-                ? controller.availability(for: descriptor.id).detail
-                : "Sign in with an active Commit+ Pro subscription to use Commit+ AI."
-        }
         if controller.canSelect(
             descriptor,
             restrictedProviderAccess: restrictedProviderAccess

@@ -27,15 +27,10 @@ enum AIProviderBilling: Equatable, Sendable {
     case bringYourOwnKey
     /// Signs in to a third-party account (a ChatGPT plan or GitHub Copilot) instead of storing an API key.
     case connectedAccount
-    case commitPlus
 
     /// Providers the user sets up in Settings → AI with their own credential.
     var usesPersonalCredential: Bool {
         self == .bringYourOwnKey || self == .connectedAccount
-    }
-
-    var requiresProAccess: Bool {
-        self == .commitPlus
     }
 }
 

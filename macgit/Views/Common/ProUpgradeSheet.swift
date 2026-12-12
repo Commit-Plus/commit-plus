@@ -87,8 +87,7 @@ struct ProUpgradeSheet: View {
                         }
                         .accessibilityElement(children: .combine)
 
-                        // A license never includes Commit+ AI.
-                        if feature != .aiCommitMessage, let license {
+                        if let license {
                             LifetimeLicenseOffer(controller: license, onActivated: onCancel)
                         }
 

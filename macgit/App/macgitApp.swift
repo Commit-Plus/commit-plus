@@ -127,19 +127,6 @@ struct macgitApp: App {
             onNotificationAdded: SystemUserNotification.appNotificationAdded
         ))
         if !FirebaseBootstrap.isRunningUnitTests { notificationController.start(provider: providerAccountController) }
-        let managedUsage = CommitPlusAIUsageController()
-        managedUsage.setSession(uid: accountController.account?.uid)
-        let managedTokens = FirebaseCommitPlusAITokenProvider()
-        let managedClient = CommitPlusAIClient(baseURL: CommitPlusAIClient.configuredURL(), tokens: managedTokens) { [weak managedUsage] allowance, identity in
-            guard managedTokens.currentSession() == identity else { return }
-            managedUsage?.accept(allowance, uid: identity.uid)
-        }
-        managedUsage.loader = { try await managedClient.allowance() }
-        let managedAccess: @MainActor @Sendable () -> Bool = {
-            CommitPlusAISelectionPolicy.canSelect(isSignedIn: accountController.account != nil,
-                                                 hasProAccess: accountController.entitlement.hasProAccess)
-        }
-        let managedProvider = CommitPlusAIProvider(client: managedClient, usage: managedUsage, canAccess: managedAccess)
         _aiProviderController = StateObject(wrappedValue: AIProviderController(
             restrictedProviderAccess: {
                 featureAccessController.decision(
@@ -147,10 +134,7 @@ struct macgitApp: App {
                     entitlement: accountController.account == nil && !accountController.hasLicenseAccess
                         ? .free : accountController.featureEntitlement
                 )
-            },
-            managedProviderAccess: managedAccess,
-            managedProvider: managedProvider,
-            managedUsageController: managedUsage
+            }
         ))
         _repositoryVisibilityController = StateObject(
             wrappedValue: RepositoryVisibilityController(
@@ -346,8 +330,6 @@ struct macgitApp: App {
                     Task { await customActionStore.syncNow() }
                 }
                 .onChange(of: accountController.account?.uid, initial: true) { _, uid in
-                    aiProviderController.managedUsageController?.setSession(uid: uid)
-                    Task { await aiProviderController.managedUsageController?.refreshOnLaunch() }
                 }
                 .onChange(of: accountController.account?.uid) { _, _ in
                     aiProviderController.invalidateAvailability()
@@ -367,7 +349,6 @@ struct macgitApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     Task {
                         await accountController.licenseController?.revalidateIfNeeded()
-                        await aiProviderController.refreshManagedUsageIfNeeded()
                     }
                 }
         }

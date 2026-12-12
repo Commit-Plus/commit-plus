@@ -256,8 +256,6 @@ final class LicenseProAccessTests: XCTestCase {
         XCTAssertFalse(controller.entitlement.hasProAccess)
         XCTAssertFalse(controller.canEnableSettingsSync)
         XCTAssertNil(controller.cloudSyncUID)
-        XCTAssertFalse(CommitPlusAISelectionPolicy.canSelect(isSignedIn: false,
-                                                             hasProAccess: controller.entitlement.hasProAccess))
     }
 
     func testFreeAccountKeepsLicenseAccessButNoCloudServices() {

@@ -1210,10 +1210,9 @@ struct FileStatusView: View {
         .task {
             await aiProviderController.refreshAvailability(selectedOnly: true)
         }
-        .aiCommitMessageAccessGate(
-            isRequested: $isAIGenerationRequested,
-            requiresProAccess: aiProviderController.selectedDescriptor.billing.requiresProAccess
-        ) {
+        .onChange(of: isAIGenerationRequested) { _, requested in
+            guard requested else { return }
+            isAIGenerationRequested = false
             aiGenerationTask = Task {
                 await generateCommitMessage()
                 if !Task.isCancelled { aiGenerationTask = nil }

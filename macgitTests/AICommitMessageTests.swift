@@ -194,7 +194,6 @@ final class AICommitMessageTests: XCTestCase {
             XCTAssertEqual(availability, .unavailable("Add an API key in Settings → AI."))
             XCTAssertEqual(provider?.descriptor.isImplemented, true)
             XCTAssertEqual(provider?.descriptor.billing, .bringYourOwnKey)
-            XCTAssertFalse(provider?.descriptor.billing.requiresProAccess ?? true)
         }
         XCTAssertFalse(registry.provider(for: .openAI)?.descriptor.requiresProToConfigureAPIKey ?? true)
         XCTAssertFalse(registry.provider(for: .googleGemini)?.descriptor.requiresProToConfigureAPIKey ?? true)
@@ -202,12 +201,6 @@ final class AICommitMessageTests: XCTestCase {
         XCTAssertTrue(registry.provider(for: .deepSeek)?.descriptor.requiresProToConfigureAPIKey ?? false)
         XCTAssertTrue(registry.provider(for: .openRouter)?.descriptor.requiresProToConfigureAPIKey ?? false)
         XCTAssertTrue(registry.provider(for: .groq)?.descriptor.requiresProToConfigureAPIKey ?? false)
-    }
-
-    func testOnlyCommitPlusFundedProvidersRequireProAccess() {
-        XCTAssertFalse(AIProviderBilling.none.requiresProAccess)
-        XCTAssertFalse(AIProviderBilling.bringYourOwnKey.requiresProAccess)
-        XCTAssertTrue(AIProviderBilling.commitPlus.requiresProAccess)
     }
 
     @MainActor

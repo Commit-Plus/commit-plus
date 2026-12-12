@@ -4,7 +4,7 @@ import SwiftUI
 
 enum LifetimeLicenseCopy {
     static let terms = "One-time purchase for up to 3 Macs, no account needed."
-    static let exclusions = "Commit+ Cloud sync and Commit+ AI are not included."
+    static let exclusions = "Commit+ Cloud sync is not included."
 
     static func purchaseURL() -> URL? {
         (try? CommitPlusWebConfiguration.baseURL())?.appending(path: "pricing").withFragment("lifetime")

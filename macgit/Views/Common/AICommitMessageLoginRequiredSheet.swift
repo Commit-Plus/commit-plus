@@ -71,8 +71,7 @@ struct AICommitMessageLoginRequiredSheet: View {
                         .stroke(.separator, lineWidth: 1)
                 }
 
-                // Commit messages reach this sheet only for Commit+ AI, which a license does not include.
-                if feature != .aiCommitMessage, let license = controller.licenseController {
+                if let license = controller.licenseController {
                     LifetimeLicenseOffer(controller: license, onActivated: { dismiss() })
                 }
 
@@ -109,9 +108,6 @@ struct AICommitMessageLoginRequiredSheet: View {
     }
 
     private var message: String {
-        if feature == .aiCommitMessage, controller.hasLicenseAccess {
-            return "Commit+ AI is not included in the lifetime license. Choose another AI provider, or sign in with a Commit+ Pro subscription."
-        }
         if feature == .repositoryChat {
             return "Sign in to use Repository AI, or use a lifetime license with your own AI provider."
         }

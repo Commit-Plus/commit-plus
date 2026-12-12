@@ -39,21 +39,14 @@ struct AIProvidersSettingsView: View {
                     )
                 }
 
-                if controller.selectedDescriptor.billing != .commitPlus {
-                    LabeledContent("Model") {
-                        Text(modelName(for: controller.selectedDescriptor) ?? "On-device")
-                            .foregroundStyle(.secondary)
-                    }
+                LabeledContent("Model") {
+                    Text(modelName(for: controller.selectedDescriptor) ?? "On-device")
+                        .foregroundStyle(.secondary)
                 }
             } header: {
                 Label("Default AI Provider", systemImage: "sparkles")
             } footer: {
                 Text("This provider is used for AI features throughout Commit+. It powers commit-message generation, repository chat, AI actions, and conflict resolution.")
-            }
-
-            if controller.selectedDescriptor.billing == .commitPlus,
-               let usage = controller.managedUsageController {
-                CommitPlusAIUsageView(controller: usage)
             }
 
             Section {
@@ -65,7 +58,7 @@ struct AIProvidersSettingsView: View {
                     Text("Let models that support it reason before answering. Responses take longer and use more tokens.")
                 }
             } footer: {
-                Text("Applies to every provider you configure here. When off, thinking is turned off where the model allows it, or set to its lowest level on models that always think. Apple Intelligence and Commit+ AI are not affected.")
+                Text("Applies to every provider you configure here. When off, thinking is turned off where the model allows it, or set to its lowest level on models that always think. Apple Intelligence is not affected.")
             }
 
             Section {
@@ -95,12 +88,7 @@ struct AIProvidersSettingsView: View {
             } header: {
                 Text("Providers")
             } footer: {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Use your own API key with a supported provider, or connect your ChatGPT plan or GitHub Copilot account. Credentials stay on this Mac and are never synced.")
-                    if accountController.hasLicenseAccess, !accountController.entitlement.hasProAccess {
-                        Text("Commit+ AI is not included in the lifetime license.")
-                    }
-                }
+                Text("Use your own API key with a supported provider, or connect your ChatGPT plan or GitHub Copilot account. Credentials stay on this Mac and are never synced.")
             }
         }
         .formStyle(.grouped)

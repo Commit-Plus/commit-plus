@@ -58,9 +58,6 @@ final class AIProviderController: ObservableObject {
     private var availabilityTasks: [AIProviderID: (id: UUID, task: Task<AIProviderAvailability, Never>)] = [:]
     private var requestedProviderIDs: Set<AIProviderID> = []
 
-    let managedUsageController: CommitPlusAIUsageController?
-    private var usageObservation: AnyCancellable?
-    private let managedProviderAccess: () -> Bool
     private let restrictedProviderAccess: () -> FeatureAccessDecision
     private let registry: AIProviderRegistry
     private let snapshotLoader: any CommitChangeSnapshotLoading
@@ -74,15 +71,12 @@ final class AIProviderController: ObservableObject {
     private let selectedProviderDefaultsKey = "ai.commitMessage.selectedProvider"
 
     convenience init(
-        restrictedProviderAccess: @escaping () -> FeatureAccessDecision = { .denied(.requiresPro) },
-        managedProviderAccess: @escaping () -> Bool = { false },
-        managedProvider: CommitPlusAIProvider? = nil,
-        managedUsageController: CommitPlusAIUsageController? = nil
+        restrictedProviderAccess: @escaping () -> FeatureAccessDecision = { .denied(.requiresPro) }
     ) {
         let credentialStore = KeychainAIProviderCredentialStore()
         let modelStore = UserDefaultsAIProviderModelStore()
         self.init(
-            registry: .live(credentialStore: credentialStore, modelStore: modelStore, managedProvider: managedProvider),
+            registry: .live(credentialStore: credentialStore, modelStore: modelStore),
             snapshotLoader: GitStatusService.shared,
             repositoryToolExecutor: GitStatusService.shared,
             repositoryFileContextService: GitStatusService.shared,
@@ -90,9 +84,7 @@ final class AIProviderController: ObservableObject {
             defaults: .standard,
             credentialStore: credentialStore,
             modelStore: modelStore,
-            restrictedProviderAccess: restrictedProviderAccess,
-            managedProviderAccess: managedProviderAccess,
-            managedUsageController: managedUsageController
+            restrictedProviderAccess: restrictedProviderAccess
         )
     }
 
@@ -106,13 +98,9 @@ final class AIProviderController: ObservableObject {
         credentialStore: any AIProviderCredentialStore = KeychainAIProviderCredentialStore(),
         modelStore: any AIProviderModelStore = UserDefaultsAIProviderModelStore(),
         restrictedProviderAccess: @escaping () -> FeatureAccessDecision = { .denied(.requiresPro) },
-        managedProviderAccess: @escaping () -> Bool = { false },
-        managedUsageController: CommitPlusAIUsageController? = nil,
         openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
-        self.managedUsageController = managedUsageController
         self.openURL = openURL
-        self.managedProviderAccess = managedProviderAccess
         self.restrictedProviderAccess = restrictedProviderAccess
         self.registry = registry
         self.snapshotLoader = snapshotLoader
@@ -138,15 +126,6 @@ final class AIProviderController: ObservableObject {
                 customModelsByProviderID[descriptor.id] = customModel
             }
         }
-        usageObservation = managedUsageController?.$state.sink { [weak self] state in
-            let availability: AIProviderAvailability
-            switch state {
-            case .idle, .loading: availability = .checking
-            case .loaded(let value): availability = value.availability
-            case .unavailable(let reason): availability = .unavailable(reason)
-            }
-            self?.availabilityByProviderID[.commitPlusAI] = availability
-        }
     }
 
     var descriptors: [AIProviderDescriptor] {
@@ -163,18 +142,12 @@ final class AIProviderController: ObservableObject {
     }
 
     func availability(for id: AIProviderID) -> AIProviderAvailability {
-        if registry.provider(for: id)?.descriptor.billing == .commitPlus, !managedProviderAccess() {
-            return .unavailable("Sign in with an active Commit+ Pro subscription to use Commit+ AI.")
-        }
         return availabilityByProviderID[id] ?? .checking
     }
 
     func selectProvider(_ id: AIProviderID) {
         guard let descriptor = registry.provider(for: id)?.descriptor,
               descriptor.isImplemented else { return }
-        if descriptor.billing == .commitPlus {
-            guard managedProviderAccess(), !isGenerating else { return }
-        }
         selectedProviderID = id
         defaults.set(id.rawValue, forKey: selectedProviderDefaultsKey)
         Task { await refreshAvailability(for: id) }
@@ -194,9 +167,6 @@ final class AIProviderController: ObservableObject {
         _ descriptor: AIProviderDescriptor,
         restrictedProviderAccess: FeatureAccessDecision
     ) -> Bool {
-        if descriptor.billing == .commitPlus {
-            return descriptor.isImplemented && managedProviderAccess() && !isGenerating
-        }
         guard descriptor.isImplemented,
               availability(for: descriptor.id).isAvailable else {
             return false
@@ -213,7 +183,6 @@ final class AIProviderController: ObservableObject {
     }
 
     func model(for descriptor: AIProviderDescriptor) -> String? {
-        guard descriptor.billing != .commitPlus else { return nil }
         return customModelsByProviderID[descriptor.id] ?? descriptor.defaultModel
     }
 
@@ -529,12 +498,6 @@ final class AIProviderController: ObservableObject {
     }
 
     private func validateProviderAccess(_ descriptor: AIProviderDescriptor) throws {
-        if descriptor.billing == .commitPlus {
-            guard managedProviderAccess() else {
-                throw AIProviderConfigurationError.unavailableOnCurrentPlan(providerName: descriptor.displayName)
-            }
-            return
-        }
         guard descriptor.requiresProToConfigureAPIKey else { return }
         // A saved key or persisted selection does not grant access after logout/downgrade.
         guard restrictedProviderAccess().isAllowed else {
@@ -551,11 +514,6 @@ final class AIProviderController: ObservableObject {
             availabilityByProviderID[descriptor.id] = descriptor.isImplemented ? .checking : .comingSoon
         }
         availabilityRevision += 1
-    }
-
-    func refreshManagedUsageIfNeeded() async {
-        guard requestedProviderIDs.contains(.commitPlusAI), managedProviderAccess() else { return }
-        await refreshAvailability(for: .commitPlusAI)
     }
 
     func refreshAvailability(selectedOnly: Bool = false) async {

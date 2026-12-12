@@ -9,7 +9,7 @@ Few users are willing to sign in and subscribe to Commit+ Pro. A one-time purcha
 - New **Pro Lifetime** product, sold once through Polar, delivered as a license key valid on up to 3 Macs.
 - The app activates, validates, and deactivates keys directly against Polar's public license-key endpoints. No Commit+ account and no new Firebase backend.
 - A valid license unlocks every Pro feature that runs locally, including bring-your-own-key AI providers, Repository AI workflows, and AI conflict resolution.
-- A license does not include Commit+ Cloud sync or Commit+ AI quota. Both stay tied to a Pro account subscription.
+- A license does not include Commit+ Cloud sync, which stays tied to a Pro account subscription.
 - Pro features stop requiring sign-in when a license is active, including Jira Issues.
 - Upgrade prompts offer the lifetime purchase and license-key entry next to the existing subscription path.
 - The website sells the lifetime product without sign-in (work in `../landing-page`).

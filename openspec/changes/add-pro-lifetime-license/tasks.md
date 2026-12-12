@@ -13,7 +13,7 @@
 
 ## 3. Feature access
 
-- [x] 3.1 Add `featureEntitlement` and the `.license` source; verify with `LicenseProAccessTests` that every `PlanFeature` follows the Pro rule while sync and Commit+ AI stay off
+- [x] 3.1 Add `featureEntitlement` and the `.license` source; verify with `LicenseProAccessTests` that every `PlanFeature` follows the Pro rule while sync stays off
 - [x] 3.2 Move feature-gate call sites to `featureEntitlement`, including the `.free` substitution in `macgitApp` and LFS access identity; verify by searching for remaining `.entitlement` reads and justifying each as cloud or account display
 - [x] 3.3 Reorder sign-in checks so licensed users are not asked to sign in (AI commit gate, repository chat, Repository AI view, LFS, pull request and account prompts); verify with `LicenseProAccessTests` and existing gate tests
 - [x] 3.4 Let Jira connect and persist without an account; verify with `JiraConnectionControllerTests` (licensed signed out, then signed in)
@@ -22,7 +22,7 @@
 
 - [x] 4.1 Add the License section in Settings (entry, masked key, status, deactivate, excluded-services note); verify it works signed out
 - [ ] 4.2 Add "Buy Lifetime" and "Enter License Key" to the upgrade and login-required sheets and update their copy; verify activation from a sheet unlocks the feature in that window
-- [ ] 4.3 Show license status where plan is displayed (account menu, profile) and the not-included text for sync and Commit+ AI; verify for signed-out, Free, and Pro accounts
+- [ ] 4.3 Show license status where plan is displayed (account menu, profile) and the not-included text for sync; verify for signed-out, Free, and Pro accounts
 - [ ] 4.4 Manually review Settings and both sheets at small and large window sizes in light and dark mode
 
 ## 5. Website (`../landing-page`)

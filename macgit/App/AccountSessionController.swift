@@ -34,7 +34,7 @@ final class AccountSessionController: ObservableObject {
     @Published private(set) var isOpeningAccountOnWeb = false
     @Published private(set) var openingWebDestination: WebAccountDestination?
     @Published private(set) var isRefreshingProfile = false
-    /// The account's own entitlement. Cloud sync and Commit+ AI must use this one.
+    /// The account's own entitlement. Cloud sync must use this one.
     @Published private(set) var entitlement: AccountEntitlement = .free
     @Published private(set) var hasLicenseAccess = false
     @Published private(set) var entitlementError: String?

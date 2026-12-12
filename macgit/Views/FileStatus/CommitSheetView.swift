@@ -168,10 +168,9 @@ struct CommitSheetView: View {
         } message: {
             Text(errorMessage ?? "An unknown error occurred.")
         }
-        .aiCommitMessageAccessGate(
-            isRequested: $isAIGenerationRequested,
-            requiresProAccess: aiProviderController.selectedDescriptor.billing.requiresProAccess
-        ) {
+        .onChange(of: isAIGenerationRequested) { _, requested in
+            guard requested else { return }
+            isAIGenerationRequested = false
             aiGenerationTask = Task {
                 await generateCommitMessage()
                 if !Task.isCancelled { aiGenerationTask = nil }
