@@ -3,14 +3,20 @@
 import Combine
 import Foundation
 
-/// Owns the single Jira Cloud connection for the signed-in Commit+ account on this Mac.
+/// Owns the single Jira Cloud connection for the signed-in Commit+ account on this Mac,
+/// or for this Mac itself when a lifetime license is used without an account.
 @MainActor
 final class JiraConnectionController: ObservableObject {
     @Published private(set) var connection: JiraConnection?
     @Published private(set) var isWorking = false
     @Published private(set) var hasLoaded = false
     @Published var errorMessage: String?
+    /// Owner of connections made without a Commit+ account.
+    static let localOwnerID = "local-license"
+
+    /// The key connections are saved under: the account UID, or `localOwnerID`.
     private(set) var macgitUID: String?
+    private var accountUID: String?
 
     let client: JiraIssueServing
     private let tokenStore: JiraTokenStoring
@@ -26,19 +32,26 @@ final class JiraConnectionController: ObservableObject {
         self.connectionStore = connectionStore
     }
 
-    var isSignedIn: Bool { macgitUID != nil }
+    var canConnect: Bool { macgitUID != nil }
 
-    func updateMacgitAccount(uid: String?) async {
-        guard uid != macgitUID || !hasLoaded else { return }
-        macgitUID = uid
+    func updateMacgitAccount(uid: String?, licensed: Bool = false) async {
+        let owner = uid ?? (licensed ? Self.localOwnerID : nil)
+        guard owner != macgitUID || uid != accountUID || !hasLoaded else { return }
+        macgitUID = owner
+        accountUID = uid
         connection = nil
         errorMessage = nil
-        guard let uid else {
+        hasLoaded = false
+        guard let owner else {
             hasLoaded = true
             return
         }
-        let stored = try? await connectionStore.connection(for: uid)
-        guard macgitUID == uid else { return }
+        var stored = try? await connectionStore.connection(for: owner)
+        // Signing in must not hide a connection made on this Mac without an account.
+        if stored == nil, uid != nil {
+            stored = try? await connectionStore.connection(for: Self.localOwnerID)
+        }
+        guard macgitUID == owner, accountUID == uid else { return }
         connection = stored
         hasLoaded = true
     }
@@ -150,6 +163,11 @@ final class JiraConnectionController: ObservableObject {
             try await connectionStore.removeConnection(for: current.macgitUID)
             connection = nil
             errorMessage = nil
+            if accountUID != nil, current.macgitUID != Self.localOwnerID,
+               let local = try? await connectionStore.connection(for: Self.localOwnerID) {
+                connection = local
+                errorMessage = "Another Jira connection saved on this Mac is now shown. Remove it too to disconnect Jira."
+            }
         } catch {
             errorMessage = "Commit+ could not remove the Jira connection: \(error.localizedDescription)"
         }

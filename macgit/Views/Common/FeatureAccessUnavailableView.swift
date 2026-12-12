@@ -21,6 +21,8 @@ import SwiftUI
 struct FeatureAccessUnavailableView: View {
     let notice: FeatureAccessNotice
     let isSignedIn: Bool
+    /// The account action then opens the upgrade sheet instead of the sign-in form.
+    let offersLicense: Bool
     let onAccountAction: () -> Void
     let onRetry: () -> Void
 
@@ -31,7 +33,7 @@ struct FeatureAccessUnavailableView: View {
             Text(notice.message)
         } actions: {
             if notice.denial == .requiresPro {
-                Button(isSignedIn ? "View Pricing" : "Sign In", action: onAccountAction)
+                Button(isSignedIn ? "View Pricing" : offersLicense ? "See Options" : "Sign In", action: onAccountAction)
                     .buttonStyle(.borderedProminent)
             }
             if notice.denial == .repositoryVisibilityUnavailable {

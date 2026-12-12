@@ -22,6 +22,7 @@ struct AIProvidersSettingsView: View {
     @ObservedObject var accountController: AccountSessionController
     let restrictedProviderAccess: FeatureAccessDecision
     @State private var authenticationMode: AuthenticationMode?
+    @State private var upgradePresentation: ProUpgradePresentation?
     @State private var isOpeningRestrictedProviderAccess = false
     @State private var configuringProviderID: AIProviderID?
     @State private var removingProviderID: AIProviderID?
@@ -94,7 +95,12 @@ struct AIProvidersSettingsView: View {
             } header: {
                 Text("Providers")
             } footer: {
-                Text("Use your own API key with a supported provider, or connect your ChatGPT plan or GitHub Copilot account. Credentials stay on this Mac and are never synced.")
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Use your own API key with a supported provider, or connect your ChatGPT plan or GitHub Copilot account. Credentials stay on this Mac and are never synced.")
+                    if accountController.hasLicenseAccess, !accountController.entitlement.hasProAccess {
+                        Text("Commit+ AI is not included in the lifetime license.")
+                    }
+                }
             }
         }
         .formStyle(.grouped)
@@ -107,6 +113,27 @@ struct AIProvidersSettingsView: View {
                 restrictedProviderAccess: restrictedProviderAccess,
                 isOpeningAccess: isOpeningRestrictedProviderAccess,
                 onAccessAction: presentRestrictedProviderAccess
+            )
+        }
+        .replacingSheet(item: $upgradePresentation) { presentation in
+            ProUpgradeSheet(
+                feature: presentation.feature,
+                license: accountController.licenseController,
+                isSignedIn: accountController.account != nil,
+                isOpening: accountController.openingWebDestination == .pricing,
+                errorMessage: nil,
+                onCancel: { upgradePresentation = nil },
+                onPrimaryAction: {
+                    upgradePresentation = nil
+                    Task {
+                        await Task.yield()
+                        if accountController.account == nil {
+                            presentRestrictedSignIn()
+                        } else {
+                            openRestrictedProviderPricing()
+                        }
+                    }
+                }
             )
         }
         .confirmationDialog(
@@ -252,18 +279,33 @@ struct AIProvidersSettingsView: View {
         }
     }
 
+    private func presentRestrictedSignIn() {
+        accountController.errorMessage = nil
+        authenticationMode = .signIn
+    }
+
     private func presentRestrictedProviderAccess() {
-        if accountController.account == nil {
-            accountController.errorMessage = nil
-            authenticationMode = .signIn
-        } else {
-            guard !isOpeningRestrictedProviderAccess,
-                  accountController.openingWebDestination != .pricing else { return }
-            isOpeningRestrictedProviderAccess = true
+        if accountController.licenseController != nil {
+            // The upgrade sheet offers pricing or sign-in, plus the lifetime license.
+            configuringProviderID = nil
             Task {
-                await accountController.openPricingOnWeb()
-                isOpeningRestrictedProviderAccess = false
+                await Task.yield()
+                upgradePresentation = ProUpgradePresentation(feature: .aiBringYourOwnKey)
             }
+        } else if accountController.account == nil {
+            presentRestrictedSignIn()
+        } else {
+            openRestrictedProviderPricing()
+        }
+    }
+
+    private func openRestrictedProviderPricing() {
+        guard !isOpeningRestrictedProviderAccess,
+              accountController.openingWebDestination != .pricing else { return }
+        isOpeningRestrictedProviderAccess = true
+        Task {
+            await accountController.openPricingOnWeb()
+            isOpeningRestrictedProviderAccess = false
         }
     }
 }

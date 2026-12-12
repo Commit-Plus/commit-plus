@@ -21,11 +21,12 @@ struct GitProviderSettingsSection: View {
             controller: providerAccountController,
             isSignedIn: accountController.account != nil,
             onSignIn: presentSignIn,
+            onEnterLicense: accountController.licenseController == nil ? nil : { accountController.presentProfile() },
             onUpgrade: {
                 Task { await accountController.openPricingOnWeb() }
             },
             multipleAccountAccess: featureAccessController.multipleProviderAccountsDecision(
-                entitlement: accountController.entitlement
+                entitlement: accountController.featureEntitlement
             ),
             presentation: $presentation.accounts
         )
@@ -62,7 +63,7 @@ private struct GitProviderSettingsPresentationModifier: ViewModifier {
             .gitProviderAccountsPresentations(
                 controller: providerAccountController,
                 multipleAccountAccess: featureAccessController.multipleProviderAccountsDecision(
-                    entitlement: accountController.entitlement
+                    entitlement: accountController.featureEntitlement
                 ),
                 presentation: $presentation.accounts
             )

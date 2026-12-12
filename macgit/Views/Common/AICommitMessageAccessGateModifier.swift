@@ -44,6 +44,7 @@ struct AICommitMessageAccessGateModifier: ViewModifier {
             .replacingSheet(item: $proUpgradePresentation) { presentation in
                 ProUpgradeSheet(
                     feature: presentation.feature,
+                    license: accountController.licenseController,
                     isSignedIn: accountController.account != nil,
                     isOpening: accountController.openingWebDestination == .pricing,
                     errorMessage: proUpgradeErrorMessage,
@@ -66,14 +67,16 @@ struct AICommitMessageAccessGateModifier: ViewModifier {
             return
         }
 
-        guard accountController.account != nil else {
+        // Only Commit+ AI requires Pro for commit messages, and a license never includes it.
+        let usesCommitPlusAI = feature == .aiCommitMessage
+        guard accountController.account != nil || (!usesCommitPlusAI && accountController.hasLicenseAccess) else {
             showingLoginRequired = true
             return
         }
 
         switch featureAccessController.decision(
             for: feature,
-            entitlement: accountController.entitlement
+            entitlement: usesCommitPlusAI ? accountController.entitlement : accountController.featureEntitlement
         ) {
         case .allowed:
             onAuthorized()

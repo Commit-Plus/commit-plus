@@ -26,7 +26,7 @@ extension MainWindowView {
             for: .pullRequests,
             repositoryURL: repositoryURL,
             accounts: providerAccountController.accounts,
-            entitlement: accountController.entitlement,
+            entitlement: accountController.featureEntitlement,
             policy: featureAccessController.policy,
             forceRefresh: forceRefresh
         )

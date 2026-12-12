@@ -1315,7 +1315,7 @@ struct FileStatusView: View {
     private var aiProviderAccessDecision: FeatureAccessDecision {
         featureAccessController.decision(
             for: .aiBringYourOwnKey,
-            entitlement: accountController.entitlement
+            entitlement: accountController.featureEntitlement
         )
     }
 

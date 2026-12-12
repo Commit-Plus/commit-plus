@@ -30,6 +30,41 @@ final class JiraConnectionControllerTests: XCTestCase {
         XCTAssertTrue(store.connections.isEmpty)
     }
 
+    func testRemovingAnAccountConnectionShowsTheOneSavedWithoutAnAccount() async {
+        await controller.updateMacgitAccount(uid: "uid-b", licensed: true)
+        client.validateResults = [.success(account)]
+        let connected = await controller.connect(site: "acme", email: "dev@example.com", token: "t1")
+        XCTAssertTrue(connected)
+        var local = try! XCTUnwrap(controller.connection)
+        local.macgitUID = JiraConnectionController.localOwnerID
+        store.connections[local.macgitUID] = local
+
+        await controller.remove()
+
+        XCTAssertEqual(controller.connection, local)
+        XCTAssertNotNil(controller.errorMessage)
+        await controller.remove()
+        XCTAssertNil(controller.connection)
+        XCTAssertNil(store.connections[JiraConnectionController.localOwnerID])
+    }
+
+    func testLicensedMacConnectsWithoutAnAccountAndKeepsItAfterSignIn() async {
+        await controller.updateMacgitAccount(uid: nil, licensed: true)
+        client.validateResults = [.success(account)]
+
+        let connected = await controller.connect(site: "acme", email: "dev@example.com", token: "t1")
+        XCTAssertTrue(connected)
+        let connection = try! XCTUnwrap(controller.connection)
+        XCTAssertEqual(store.connections[JiraConnectionController.localOwnerID], connection)
+
+        await controller.updateMacgitAccount(uid: "uid-b", licensed: true)
+        XCTAssertEqual(controller.connection, connection)
+
+        await controller.updateMacgitAccount(uid: nil, licensed: false)
+        XCTAssertNil(controller.connection)
+        XCTAssertNotNil(store.connections[JiraConnectionController.localOwnerID])
+    }
+
     func testConnectSavesMetadataAndToken() async {
         client.validateResults = [.success(account)]
 

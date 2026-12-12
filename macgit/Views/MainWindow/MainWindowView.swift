@@ -184,6 +184,7 @@ struct MainWindowView: View {
     @State var featureAccessNotice: FeatureAccessNotice?
     @State var proUpgradePresentation: ProUpgradePresentation?
     @State var proUpgradeErrorMessage: String?
+    @State private var showingRepositoryAISignIn = false
     @State private var repoIconName: String = "code-branch"
     @State private var backgroundErrorDetail: RepositoryBackgroundActivityItem?
     @State private var remoteURLString: String = ""
@@ -350,9 +351,13 @@ struct MainWindowView: View {
             .alert(item: $featureAccessNotice) { notice in
                 featureAccessAlert(for: notice)
             }
+            .replacingSheet(isPresented: $showingRepositoryAISignIn) {
+                AICommitMessageLoginRequiredSheet(controller: accountController, feature: .repositoryChat)
+            }
             .replacingSheet(item: $proUpgradePresentation) { presentation in
                 ProUpgradeSheet(
                     feature: presentation.feature,
+                    license: accountController.licenseController,
                     isSignedIn: accountController.account != nil,
                     isOpening: accountController.openingWebDestination == .pricing,
                     errorMessage: proUpgradeErrorMessage,
@@ -739,7 +744,7 @@ struct MainWindowView: View {
                     aiProviderController: aiProviderController,
                     repositoryChatAccess: featureAccessController.decision(
                         for: .repositoryChat,
-                        entitlement: accountController.entitlement
+                        entitlement: accountController.featureEntitlement
                     ),
                     isSignedIn: accountController.account != nil,
                     onRequestRepositoryChatAccess: requestRepositoryChatAccess,
@@ -937,7 +942,7 @@ struct MainWindowView: View {
             repositoryAIChatController.workflowAccessDecision = { [featureAccessController, accountController] in
                 featureAccessController.decision(
                     for: .repositoryAIActions,
-                    entitlement: accountController.entitlement
+                    entitlement: accountController.featureEntitlement
                 )
             }
             windowContext.attachUndoManager(undoManager, syncState: syncState, for: repositoryURL)
@@ -983,6 +988,7 @@ struct MainWindowView: View {
               accountController.presentedSheet == nil,
               !accountController.isLoading,
               (accountController.account == nil || accountController.entitlementLastUpdatedAt != nil),
+              !accountController.hasLicenseAccess,
               promotion.audience.contains(accountController.account == nil ? .free : accountController.entitlement.effectivePlan) else {
             ProPromotionPresentationStore.shared.releasePresentation()
             return
@@ -1588,6 +1594,7 @@ struct MainWindowView: View {
                     FeatureAccessUnavailableView(
                         notice: FeatureAccessNotice(feature: .pullRequests, denial: denial),
                         isSignedIn: accountController.account != nil,
+                        offersLicense: accountController.licenseController != nil,
                         onAccountAction: { presentFeatureAccessAccountAction() },
                         onRetry: {
                             Task {
@@ -1625,6 +1632,7 @@ struct MainWindowView: View {
                     FeatureAccessUnavailableView(
                         notice: FeatureAccessNotice(feature: .jiraIssues, denial: denial),
                         isSignedIn: accountController.account != nil,
+                        offersLicense: accountController.licenseController != nil,
                         onAccountAction: { presentFeatureAccessAccountAction(for: .jiraIssues) },
                         onRetry: {}
                     )
@@ -1654,6 +1662,7 @@ struct MainWindowView: View {
                     FeatureAccessUnavailableView(
                         notice: FeatureAccessNotice(feature: .hostedIssues, denial: denial),
                         isSignedIn: accountController.account != nil,
+                        offersLicense: accountController.licenseController != nil,
                         onAccountAction: { presentFeatureAccessAccountAction(for: .hostedIssues) },
                         onRetry: {
                             Task { _ = await authorizeHostedIssueAccess(forceRefresh: true, presentNotice: false) }
@@ -1803,8 +1812,8 @@ struct MainWindowView: View {
         [
             String(featureAccessController.policy.revision),
             String(describing: featureAccessController.policy.rule(for: .hostedIssues)),
-            accountController.entitlement.plan.rawValue,
-            accountController.entitlement.access.rawValue,
+            accountController.featureEntitlement.plan.rawValue,
+            accountController.featureEntitlement.access.rawValue,
             hostedIssueController.selectedRemote?.name ?? "",
         ].joined(separator: "|")
     }
@@ -1820,19 +1829,20 @@ struct MainWindowView: View {
         return [
             String(featureAccessController.policy.revision),
             String(describing: featureAccessController.policy.rule(for: .pullRequests)),
-            accountController.entitlement.plan.rawValue,
-            accountController.entitlement.access.rawValue,
+            accountController.featureEntitlement.plan.rawValue,
+            accountController.featureEntitlement.access.rawValue,
             accounts,
         ].joined(separator: "|")
     }
 
     /// Jira is not repository-scoped, so its decision is immediate and follows policy and entitlement changes.
     private var jiraAccessDecision: FeatureAccessDecision {
-        featureAccessController.decision(for: .jiraIssues, entitlement: accountController.entitlement)
+        featureAccessController.decision(for: .jiraIssues, entitlement: accountController.featureEntitlement)
     }
 
     private func presentFeatureAccessAccountAction(for feature: PlanFeature = .pullRequests) {
-        if accountController.account == nil {
+        // With licensing available, the upgrade sheet offers sign-in, purchase, and key entry.
+        if accountController.account == nil, accountController.licenseController == nil {
             accountController.presentAuthentication(.signIn)
         } else {
             proUpgradeErrorMessage = nil
@@ -1849,7 +1859,8 @@ struct MainWindowView: View {
                 title: title,
                 message: message,
                 primaryButton: .default(
-                    Text(isSignedIn ? "View Pricing" : "Sign In"),
+                    Text(isSignedIn ? "View Pricing"
+                              : accountController.licenseController == nil ? "Sign In" : "See Options"),
                     action: { presentFeatureAccessAccountAction() }
                 ),
                 secondaryButton: .cancel()
@@ -2019,14 +2030,18 @@ struct MainWindowView: View {
     }
 
     private func requestRepositoryChatAccess() {
-        guard accountController.account != nil else {
-            accountController.presentAuthentication(.signIn)
+        guard accountController.account != nil || accountController.hasLicenseAccess else {
+            if accountController.licenseController == nil {
+                accountController.presentAuthentication(.signIn)
+            } else {
+                showingRepositoryAISignIn = true
+            }
             return
         }
 
         switch featureAccessController.decision(
             for: .repositoryChat,
-            entitlement: accountController.entitlement
+            entitlement: accountController.featureEntitlement
         ) {
         case .allowed:
             break
@@ -2058,7 +2073,7 @@ struct MainWindowView: View {
 
         let accessDecision = featureAccessController.decision(
             for: .repositoryChat,
-            entitlement: accountController.entitlement
+            entitlement: accountController.featureEntitlement
         )
         guard accessDecision.isAllowed else {
             requestRepositoryChatAccess()

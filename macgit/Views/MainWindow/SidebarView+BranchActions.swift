@@ -116,7 +116,7 @@ extension SidebarView {
               branchMergeDetectionController.loadingBranches.isEmpty,
               featureAccessController.decision(
                 for: .branchMergeDetection,
-                entitlement: accountController.entitlement
+                entitlement: accountController.featureEntitlement
               ).isAllowed else { return }
         let branches = branchMergeDetectionController.assessments.values
             .filter {
@@ -151,7 +151,7 @@ extension SidebarView {
         guard let assessment = await branchMergeDetectionController.revalidateFullyMerged(
             branch: branch,
             repositoryURL: repositoryURL,
-            entitlement: accountController.entitlement,
+            entitlement: accountController.featureEntitlement,
             policy: featureAccessController.policy
         ) else {
             throw GitError.commandFailed("Deletion stopped because '\(branch)' changed, is protected or in use, or its merge evidence could not be verified.")

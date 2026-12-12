@@ -820,7 +820,7 @@ struct SidebarView: View {
             }
         }
         .onChange(of: featureAccessController.decision(
-            for: .branchMergeDetection, entitlement: accountController.entitlement
+            for: .branchMergeDetection, entitlement: accountController.featureEntitlement
         ).isAllowed) { _, isAllowed in
             if isAllowed {
                 Task { await refreshMergeStatus() }

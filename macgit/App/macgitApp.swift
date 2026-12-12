@@ -51,6 +51,16 @@ struct macgitApp: App {
         let cloudFeaturesEnabled = firebaseStatus == .configured && !FirebaseBootstrap.isRunningUnitTests
         let appState = AppState.shared
         _appState = StateObject(wrappedValue: appState)
+        let licenseConfiguration = PolarLicenseConfiguration.app()
+        // Builds without Polar identifiers offer no license features.
+        let licenseController = licenseConfiguration.map { configuration in
+            LicenseController(
+                client: PolarLicenseClient(configuration: configuration),
+                store: FirebaseBootstrap.isRunningUnitTests
+                    ? InMemoryLicenseStore()
+                    : KeychainLicenseStore(account: configuration.organizationID)
+            )
+        }
         let accountController = AccountSessionController(
             auth: FirebaseAuthService(),
             bootstrapStatus: firebaseStatus,
@@ -72,7 +82,8 @@ struct macgitApp: App {
             deviceAccessProvider: cloudFeaturesEnabled
                 ? FirestoreDeviceAccessService()
                 : nil,
-            deviceSessionCache: UserDefaultsAccountDeviceSessionCache()
+            deviceSessionCache: UserDefaultsAccountDeviceSessionCache(),
+            licenseController: licenseController
         )
         _accountController = StateObject(wrappedValue: accountController)
         let featureAccessController = FeatureAccessController(
@@ -99,11 +110,11 @@ struct macgitApp: App {
             configuration: providerConfiguration,
             gitLabAuthService: GitLabProviderAuthService(configuration: gitLabProviderConfiguration),
             openURL: NSWorkspace.shared.open,
-            hasProAccess: { accountController.entitlement.hasProAccess },
+            hasProAccess: { accountController.featureEntitlement.hasProAccess },
             multipleAccountAccess: {
                 featureAccessController.decision(
                     for: .multipleProviderAccounts,
-                    entitlement: accountController.entitlement
+                    entitlement: accountController.featureEntitlement
                 )
             }
         )
@@ -133,7 +144,8 @@ struct macgitApp: App {
             restrictedProviderAccess: {
                 featureAccessController.decision(
                     for: .aiBringYourOwnKey,
-                    entitlement: accountController.account == nil ? .free : accountController.entitlement
+                    entitlement: accountController.account == nil && !accountController.hasLicenseAccess
+                        ? .free : accountController.featureEntitlement
                 )
             },
             managedProviderAccess: managedAccess,
@@ -182,7 +194,10 @@ struct macgitApp: App {
                     async let bookmarks: Void = repositoryBookmarkController.updateAccount(
                         cloudSyncEnabled ? account : nil
                     )
-                    async let jira: Void = jiraConnectionController.updateMacgitAccount(uid: account?.uid)
+                    async let jira: Void = jiraConnectionController.updateMacgitAccount(
+                        uid: account?.uid,
+                        licensed: accountController.hasLicenseAccess
+                    )
                     _ = await (providerAccounts, bookmarks, jira)
                 }
             )
@@ -315,6 +330,9 @@ struct macgitApp: App {
                         _ = await (settings, customActions, bookmarks, providerAccounts)
                     }
                     appUpdateController.start()
+                    if !FirebaseBootstrap.isRunningUnitTests {
+                        accountController.licenseController?.start()
+                    }
                     await appNotificationController.load()
                 }
                 .task(id: "\(accountController.account?.uid ?? "signed-out")|\(accountController.cloudSyncUID != nil)") {
@@ -334,12 +352,21 @@ struct macgitApp: App {
                 .onChange(of: accountController.account?.uid) { _, _ in
                     aiProviderController.invalidateAvailability()
                 }
-                .onChange(of: accountController.entitlement) { _, _ in
+                .onChange(of: accountController.hasLicenseAccess) { _, licensed in
+                    Task {
+                        await jiraConnectionController.updateMacgitAccount(
+                            uid: accountController.account?.uid,
+                            licensed: licensed
+                        )
+                    }
+                }
+                .onChange(of: accountController.featureEntitlement) { _, _ in
                     providerAccountController.refreshConnectionAccess()
                     aiProviderController.invalidateAvailability()
                 }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     Task {
+                        await accountController.licenseController?.revalidateIfNeeded()
                         await aiProviderController.refreshManagedUsageIfNeeded()
                     }
                 }

@@ -11,7 +11,7 @@ struct JiraIntegrationSection: View {
 
     var body: some View {
         Section {
-            if !controller.isSignedIn {
+            if !controller.canConnect {
                 LabeledContent("Status") {
                     Text("Sign in to Commit+ to connect Jira")
                         .foregroundStyle(.secondary)

@@ -33,7 +33,7 @@ struct SidebarNativeInput: Equatable {
 extension SidebarView {
     var displaysMergedBranchHints: Bool {
         showMergedBranchHints && FeatureAccessResolver(policy: featureAccessController.policy).decision(
-            for: .branchMergeDetection, entitlement: accountController.entitlement
+            for: .branchMergeDetection, entitlement: accountController.featureEntitlement
         ).isAllowed
     }
 

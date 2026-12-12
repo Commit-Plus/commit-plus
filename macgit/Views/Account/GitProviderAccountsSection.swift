@@ -33,6 +33,7 @@ struct GitProviderAccountsSection: View {
     @ObservedObject var controller: GitProviderAccountController
     let isSignedIn: Bool
     let onSignIn: () -> Void
+    var onEnterLicense: (() -> Void)?
     let onUpgrade: () -> Void
     let multipleAccountAccess: FeatureAccessDecision
     @Binding var presentation: GitProviderAccountsPresentation
@@ -108,6 +109,10 @@ struct GitProviderAccountsSection: View {
                     ) {
                         Button(actionTitle, action: isSignedIn ? onUpgrade : onSignIn)
                             .buttonStyle(.link)
+                        if let onEnterLicense {
+                            Button("Use a License Key", action: onEnterLicense)
+                                .buttonStyle(.link)
+                        }
                     }
                 }
             }

@@ -44,6 +44,8 @@ enum BillingStatus: String, Codable, Equatable {
 enum EntitlementSource: String, Codable, Equatable {
     case adminTest = "admin_test"
     case polar
+    /// Local only: a lifetime license key activated on this Mac.
+    case license
 }
 
 struct AccountEntitlement: Codable, Equatable {
@@ -58,6 +60,14 @@ struct AccountEntitlement: Codable, Equatable {
         plan: .free,
         access: .inactive,
         billingStatus: .none
+    )
+
+    /// Pro access from a lifetime license. It never enables cloud services.
+    static let lifetimeLicense = AccountEntitlement(
+        plan: .pro,
+        access: .active,
+        billingStatus: .none,
+        source: .license
     )
 
     init(

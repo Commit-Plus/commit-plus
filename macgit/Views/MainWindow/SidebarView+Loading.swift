@@ -269,7 +269,7 @@ extension SidebarView {
         await branchMergeDetectionController.refresh(
             branches: branches,
             repositoryURL: repositoryURL,
-            entitlement: accountController.entitlement,
+            entitlement: accountController.featureEntitlement,
             policy: featureAccessController.policy,
             configuration: gitFlowConfiguration,
             force: force

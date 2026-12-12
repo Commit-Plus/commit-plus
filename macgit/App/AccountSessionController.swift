@@ -34,7 +34,9 @@ final class AccountSessionController: ObservableObject {
     @Published private(set) var isOpeningAccountOnWeb = false
     @Published private(set) var openingWebDestination: WebAccountDestination?
     @Published private(set) var isRefreshingProfile = false
+    /// The account's own entitlement. Cloud sync and Commit+ AI must use this one.
     @Published private(set) var entitlement: AccountEntitlement = .free
+    @Published private(set) var hasLicenseAccess = false
     @Published private(set) var entitlementError: String?
     @Published private(set) var entitlementLastUpdatedAt: Date?
     @Published private(set) var isUsingCachedEntitlement = false
@@ -47,6 +49,8 @@ final class AccountSessionController: ObservableObject {
     @Published private(set) var welcome: AccountWelcome?
 
     let cloudFeaturesAvailable: Bool
+    /// Nil when this build has no license configuration.
+    let licenseController: LicenseController?
 
     private let auth: AccountAuthenticating
     private let entitlementProvider: EntitlementProviding?
@@ -77,6 +81,12 @@ final class AccountSessionController: ObservableObject {
     var account: AccountSnapshot? {
         guard case .authenticated(let account) = state else { return nil }
         return account
+    }
+
+    /// What local Pro features are gated on: the account subscription or a lifetime license.
+    var featureEntitlement: AccountEntitlement {
+        if entitlement.hasProAccess { return entitlement }
+        return hasLicenseAccess ? .lifetimeLicense : entitlement
     }
 
     var welcomeState: AccountWelcomeState? {
@@ -172,8 +182,10 @@ final class AccountSessionController: ObservableObject {
         settingsStore: CloudSettingsStore? = nil,
         deviceIdentity: DeviceIdentityProviding? = nil,
         deviceAccessProvider: DeviceAccessProviding? = nil,
-        deviceSessionCache: AccountDeviceSessionCaching? = nil
+        deviceSessionCache: AccountDeviceSessionCaching? = nil,
+        licenseController: LicenseController? = nil
     ) {
+        self.licenseController = licenseController
         self.auth = auth
         self.entitlementProvider = entitlementProvider
         self.entitlementCache = entitlementCache
@@ -206,6 +218,11 @@ final class AccountSessionController: ObservableObject {
         }
 
         bindSettingsSync()
+        licenseController?.$state
+            .map(\.grantsProAccess)
+            .removeDuplicates()
+            .sink { [weak self] in self?.hasLicenseAccess = $0 }
+            .store(in: &cancellables)
         if let initialAccount, deviceAccessProvider == nil {
             startEntitlementObservation(for: initialAccount.uid)
         }

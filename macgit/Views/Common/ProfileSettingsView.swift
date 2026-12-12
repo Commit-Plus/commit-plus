@@ -48,12 +48,13 @@ struct ProfileSettingsView: View {
                         Spacer()
 
                         Label(
-                            accountController.entitlement.planDisplayName,
-                            systemImage: accountController.entitlement.plan == .pro
+                            accountController.hasLicenseAccess && !accountController.entitlement.hasProAccess
+                                ? "Lifetime license" : accountController.entitlement.planDisplayName,
+                            systemImage: accountController.featureEntitlement.plan == .pro
                                 ? "star.fill"
                                 : "person"
                         )
-                        .foregroundStyle(accountController.entitlement.plan == .pro ? .yellow : .secondary)
+                        .foregroundStyle(accountController.featureEntitlement.plan == .pro ? .yellow : .secondary)
                     }
                     .padding(.vertical, 4)
 
@@ -84,6 +85,8 @@ struct ProfileSettingsView: View {
                         title: "Sync app settings",
                         detail: accountController.canEnableSettingsSync
                             ? "Keep your data in sync across your Macs with Commit+ Cloud."
+                            : accountController.hasLicenseAccess
+                            ? "Your lifetime license doesn’t include Commit+ Cloud sync."
                             : "Commit+ Cloud sync is available with Commit+ Pro.",
                         isOn: syncSettingsBinding
                     )
@@ -171,7 +174,9 @@ struct ProfileSettingsView: View {
                 }
             }
 
-
+            if let license = accountController.licenseController {
+                LicenseSettingsSection(controller: license)
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("Profile")

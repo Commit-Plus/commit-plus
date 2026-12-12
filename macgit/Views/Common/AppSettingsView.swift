@@ -153,7 +153,7 @@ struct AppSettingsView: View {
     private var restrictedAIProviderAccess: FeatureAccessDecision {
         featureAccessController.decision(
             for: .aiBringYourOwnKey,
-            entitlement: accountController.entitlement
+            entitlement: accountController.featureEntitlement
         )
     }
 }

@@ -65,7 +65,7 @@ extension SidebarView {
         menu.separator()
         let mergeAccess = FeatureAccessResolver(policy: featureAccessController.policy).decision(
             for: .branchMergeDetection,
-            entitlement: accountController.entitlement
+            entitlement: accountController.featureEntitlement
         )
         if mergeAccess.isAllowed {
             let assessment = branchMergeDetectionController.assessment(for: branch, repositoryURL: repositoryURL, configuration: gitFlowConfiguration)

@@ -51,7 +51,7 @@ struct AICommitMessageLoginRequiredSheet: View {
                         .font(.title)
                         .bold()
 
-                    Text("\(feature.displayName) is a Commit+ Pro feature. Sign in so we can securely check your plan before using it.")
+                    Text(message)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                         .frame(maxWidth: 430)
@@ -69,6 +69,11 @@ struct AICommitMessageLoginRequiredSheet: View {
                 .overlay {
                     RoundedRectangle(cornerRadius: 14)
                         .stroke(.separator, lineWidth: 1)
+                }
+
+                // Commit messages reach this sheet only for Commit+ AI, which a license does not include.
+                if feature != .aiCommitMessage, let license = controller.licenseController {
+                    LifetimeLicenseOffer(controller: license, onActivated: { dismiss() })
                 }
 
                 HStack {
@@ -101,6 +106,16 @@ struct AICommitMessageLoginRequiredSheet: View {
                 dismiss()
             }
         }
+    }
+
+    private var message: String {
+        if feature == .aiCommitMessage, controller.hasLicenseAccess {
+            return "Commit+ AI is not included in the lifetime license. Choose another AI provider, or sign in with a Commit+ Pro subscription."
+        }
+        if feature == .repositoryChat {
+            return "Sign in to use Repository AI, or use a lifetime license with your own AI provider."
+        }
+        return "\(feature.displayName) is a Commit+ Pro feature. Sign in so we can securely check your plan before using it."
     }
 
     private func showAuthentication() {

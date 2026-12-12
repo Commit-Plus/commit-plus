@@ -226,6 +226,108 @@ private final class FakeEntitlementProvider: EntitlementProviding {
     }
 }
 
+@MainActor
+final class LicenseProAccessTests: XCTestCase {
+    private let account = AccountSnapshot(uid: "u1", email: "a@example.com", displayName: nil, providerIDs: ["password"])
+
+    private func makeLicense(validatedAt: Date = .now) -> LicenseController {
+        LicenseController(
+            client: StubLicenseService(),
+            store: InMemoryLicenseStore(license: StoredLicense(key: "KEY-123456", activationID: "a", lastValidatedAt: validatedAt))
+        )
+    }
+
+    func testSignedOutLicenseGrantsEveryProFeatureWithoutCloudServices() {
+        let controller = AccountSessionController(
+            auth: EntitlementFakeAuth(),
+            bootstrapStatus: .configured,
+            licenseController: makeLicense()
+        )
+        let resolver = FeatureAccessResolver(policy: .bundled)
+
+        XCTAssertTrue(controller.hasLicenseAccess)
+        XCTAssertEqual(controller.featureEntitlement.source, .license)
+        for feature in PlanFeature.allCases {
+            XCTAssertEqual(
+                resolver.decision(for: feature, entitlement: controller.featureEntitlement, repositoryVisibility: .private),
+                .allowed, "\(feature)"
+            )
+        }
+        XCTAssertFalse(controller.entitlement.hasProAccess)
+        XCTAssertFalse(controller.canEnableSettingsSync)
+        XCTAssertNil(controller.cloudSyncUID)
+        XCTAssertFalse(CommitPlusAISelectionPolicy.canSelect(isSignedIn: false,
+                                                             hasProAccess: controller.entitlement.hasProAccess))
+    }
+
+    func testFreeAccountKeepsLicenseAccessButNoCloudServices() {
+        let provider = FakeEntitlementProvider()
+        let controller = AccountSessionController(
+            auth: EntitlementFakeAuth(current: account),
+            bootstrapStatus: .configured,
+            entitlementProvider: provider,
+            licenseController: makeLicense()
+        )
+        provider.send(.free)
+
+        XCTAssertTrue(controller.featureEntitlement.hasProAccess)
+        XCTAssertFalse(controller.entitlement.hasProAccess)
+        XCTAssertNil(controller.cloudSyncUID)
+
+        controller.signOut()
+        XCTAssertTrue(controller.hasLicenseAccess)
+    }
+
+    func testSubscriptionWinsOverLicense() {
+        let provider = FakeEntitlementProvider()
+        let controller = AccountSessionController(
+            auth: EntitlementFakeAuth(current: account),
+            bootstrapStatus: .configured,
+            entitlementProvider: provider,
+            licenseController: makeLicense()
+        )
+        provider.send(.pro)
+
+        XCTAssertEqual(controller.featureEntitlement, controller.entitlement)
+    }
+
+    func testExpiredOrRemovedLicenseFallsBackToFree() async {
+        let expired = AccountSessionController(
+            auth: EntitlementFakeAuth(),
+            bootstrapStatus: .configured,
+            licenseController: makeLicense(validatedAt: .distantPast)
+        )
+        XCTAssertFalse(expired.featureEntitlement.hasProAccess)
+
+        let license = makeLicense()
+        let controller = AccountSessionController(
+            auth: EntitlementFakeAuth(), bootstrapStatus: .configured, licenseController: license
+        )
+        await license.deactivate()
+        XCTAssertFalse(controller.hasLicenseAccess)
+        XCTAssertEqual(controller.featureEntitlement, .free)
+    }
+
+    func testGlobalKillSwitchStillApplies() {
+        let policy = FeatureAccessPolicy(
+            schemaVersion: FeatureAccessPolicy.supportedSchemaVersion,
+            revision: 99,
+            features: [.gitLFS: FeaturePolicyRule(
+                enabled: false,
+                free: PlanFeatureRule(enabled: true, repositoryScope: .all),
+                pro: PlanFeatureRule(enabled: true, repositoryScope: .all)
+            )]
+        )
+
+        XCTAssertEqual(
+            FeatureAccessResolver(policy: policy).decision(
+                for: .gitLFS, entitlement: .lifetimeLicense, repositoryVisibility: .private
+            ),
+            .denied(.featureDisabled)
+        )
+    }
+}
+
 private final class FakeObservationToken: ObservationToken {
     private(set) var cancelCount = 0
     func cancel() { cancelCount += 1 }

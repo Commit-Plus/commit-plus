@@ -25,8 +25,9 @@ struct GitLFSAccessView<Content: View>: View {
                     FeatureAccessUnavailableView(
                         notice: FeatureAccessNotice(feature: .gitLFS, denial: denial),
                         isSignedIn: accountController.account != nil,
+                        offersLicense: accountController.licenseController != nil,
                         onAccountAction: {
-                            if accountController.account == nil {
+                            if accountController.account == nil, accountController.licenseController == nil {
                                 accountController.presentAuthentication(.signIn)
                             } else {
                                 showUpgrade = true
@@ -43,11 +44,19 @@ struct GitLFSAccessView<Content: View>: View {
         .sheet(isPresented: $showUpgrade) {
             ProUpgradeSheet(
                 feature: .gitLFS,
+                license: accountController.licenseController,
                 isSignedIn: accountController.account != nil,
                 isOpening: accountController.openingWebDestination == .pricing,
                 errorMessage: accountController.errorMessage,
                 onCancel: { showUpgrade = false },
-                onPrimaryAction: { Task { await accountController.openPricingOnWeb() } }
+                onPrimaryAction: {
+                    if accountController.account == nil {
+                        showUpgrade = false
+                        accountController.presentAuthentication(.signIn)
+                    } else {
+                        Task { await accountController.openPricingOnWeb() }
+                    }
+                }
             )
         }
     }
@@ -55,7 +64,7 @@ struct GitLFSAccessView<Content: View>: View {
     private var taskID: String {
         [repositoryURL.absoluteString,
          String(describing: featureAccessController.policy.rule(for: .gitLFS)),
-         String(describing: accountController.entitlement),
+         String(describing: accountController.featureEntitlement),
          String(describing: providerAccountController.accounts)].joined(separator: "|")
     }
 
@@ -70,7 +79,7 @@ struct GitLFSAccessView<Content: View>: View {
         guard !Task.isCancelled, requestID == taskID else { return false }
         let result = featureAccessController.decision(
             for: .gitLFS,
-            entitlement: accountController.entitlement,
+            entitlement: accountController.featureEntitlement,
             repositoryVisibility: visibility
         )
         decision = result

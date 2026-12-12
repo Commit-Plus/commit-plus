@@ -46,8 +46,15 @@ struct AccountMenuContent: View {
         if let email = accountEmail {
             Text(email)
         }
+        if controller.hasLicenseAccess {
+            Text("Pro Lifetime license active")
+        }
+        if controller.licenseController != nil {
+            Button("License Key...", action: controller.presentProfile)
+        }
 
-        ForEach(actions, id: \.self) { action in
+        // A licensed Mac already has the Pro features, so it is not asked to upgrade.
+        ForEach(actions.filter { $0 != .upgrade || !controller.hasLicenseAccess }, id: \.self) { action in
             if action == .upgrade || action == .signOut {
                 Divider()
             }

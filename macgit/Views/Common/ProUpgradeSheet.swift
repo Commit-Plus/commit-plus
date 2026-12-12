@@ -26,6 +26,7 @@ struct ProUpgradePresentation: Identifiable {
 
 struct ProUpgradeSheet: View {
     let feature: PlanFeature
+    let license: LicenseController?
     let isSignedIn: Bool
     let isOpening: Bool
     let errorMessage: String?
@@ -85,6 +86,11 @@ struct ProUpgradeSheet: View {
                                 .foregroundStyle(.secondary)
                         }
                         .accessibilityElement(children: .combine)
+
+                        // A license never includes Commit+ AI.
+                        if feature != .aiCommitMessage, let license {
+                            LifetimeLicenseOffer(controller: license, onActivated: onCancel)
+                        }
 
                         VStack(spacing: 0) {
                             comparisonHeader

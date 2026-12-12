@@ -24,11 +24,11 @@ struct RepositoryAIChatView: View {
     @EnvironmentObject private var accountController: AccountSessionController
 
     private var workflowAccess: FeatureAccessDecision {
-        featureAccessController.decision(for: .repositoryAIActions, entitlement: accountController.entitlement)
+        featureAccessController.decision(for: .repositoryAIActions, entitlement: accountController.featureEntitlement)
     }
 
     private var providerAccess: FeatureAccessDecision {
-        featureAccessController.decision(for: .aiBringYourOwnKey, entitlement: accountController.entitlement)
+        featureAccessController.decision(for: .aiBringYourOwnKey, entitlement: accountController.featureEntitlement)
     }
 
     @ObservedObject var controller: RepositoryAIChatController
