@@ -20,7 +20,7 @@ struct GitHubNotificationBell: View {
             GitHubNotificationPopover(
                 controller: controller,
                 appNotificationController: appNotificationController,
-                onConnect: accountController.presentAccounts,
+                onConnect: accountController.presentGitProviderAccounts,
                 onAppNotification: openAppNotification
             ) { presentation in
                 isPresented = false

@@ -35,20 +35,22 @@ struct AppSettingsDetailView: View {
             GeneralSettingsView(appState: appState)
         case .appearance:
             AppearanceSettingsView(appState: appState)
+        case .sidebarTabs:
+            SidebarTabsSettingsView(appState: appState)
         case .diff:
             DiffSettingsView(
                 draft: $diffAppearanceDraft,
                 syntaxHighlighting: $diffSyntaxHighlightingDraft
             )
         case .git:
-            GitSettingsView()
-        case .accounts:
-            AccountsSettingsView(
+            GitSettingsView(
                 accountController: accountController,
                 providerAccountController: providerAccountController
             )
-        case .profile:
-            ProfileSettingsView(accountController: accountController)
+        case .license:
+            LicenseSettingsView(controller: accountController.licenseController)
+        case .account:
+            AccountSettingsView(accountController: accountController)
         case .integrations:
             IntegrationsSettingsView(appState: appState, accountController: accountController)
         case .notifications:

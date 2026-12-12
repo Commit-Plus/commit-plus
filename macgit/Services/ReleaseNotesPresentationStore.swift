@@ -71,6 +71,9 @@ final class ReleaseNotesPresentationStore {
         }
     }
 
+    /// True while the launch notes are still downloading.
+    var isClaiming: Bool { !versionsInFlight.isEmpty }
+
     var currentVersion: String? {
         guard let version = versionProvider()?.trimmingCharacters(in: .whitespacesAndNewlines),
               !version.isEmpty else { return nil }

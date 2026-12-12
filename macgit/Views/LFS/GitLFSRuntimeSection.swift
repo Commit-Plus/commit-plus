@@ -6,17 +6,15 @@ struct GitLFSRuntimeSection: View {
 
     var body: some View {
         Section {
-            HStack {
-                Text("Git LFS Runtime")
-                Spacer()
+            Picker("Git LFS Runtime", selection: preference) {
                 ForEach(GitRuntimePreference.allCases) { preference in
-                    Button(preference == .automatic ? "Automatic" : preference == .system ? "System" : "Embedded") {
-                        Task { await runtime.select(preference) }
-                    }
-                    .tint(runtime.status?.preference == preference ? .accentColor : .secondary)
-                    .disabled(runtime.isInstalling || (preference == .embedded && runtime.status?.embeddedRuntime == nil))
+                    Text(preference == .automatic ? "Automatic" : preference == .system ? "System" : "Embedded")
+                        .tag(preference)
+                        .selectionDisabled(preference == .embedded && runtime.status?.embeddedRuntime == nil)
                 }
             }
+            .pickerStyle(.menu)
+            .disabled(runtime.isInstalling)
             if let active = runtime.status?.activeRuntime {
                 LabeledContent("Active Git LFS", value: active.version)
                 Text(active.executableURL.path).font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -41,5 +39,12 @@ struct GitLFSRuntimeSection: View {
             Text("Automatic uses System Git LFS when available, otherwise Embedded Git LFS. This choice is independent of Git Runtime and is stored only on this Mac.")
         }
         .task { await runtime.refresh() }
+    }
+
+    private var preference: Binding<GitRuntimePreference> {
+        Binding(
+            get: { runtime.status?.preference ?? .automatic },
+            set: { preference in Task { await runtime.select(preference) } }
+        )
     }
 }

@@ -30,7 +30,7 @@ struct AppearanceSettingsView: View {
                             .tag(appearance)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
             } header: {
                 Label("Theme", systemImage: "circle.lefthalf.filled")
             } footer: {
@@ -44,7 +44,7 @@ struct AppearanceSettingsView: View {
                             .tag(textSize)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
 
                 Text("The quick brown fox jumps over the lazy dog.")
                     .font(.body.scaled(by: appState.textSize.scale))

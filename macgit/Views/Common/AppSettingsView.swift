@@ -31,6 +31,8 @@ struct AppSettingsView: View {
     @State private var diffAppearanceDraft: DiffAppearanceSettingsDraft
     @State private var diffSyntaxHighlightingDraft: Bool
     @State private var windowReference = AppSettingsWindowReference()
+    @State private var history: AppSettingsHistory
+    @State private var searchText = ""
 
     init(
         appState: AppState,
@@ -50,6 +52,7 @@ struct AppSettingsView: View {
         self.appUpdateController = appUpdateController
         self.customActionStore = customActionStore
         _selectedSection = selectedSection
+        _history = State(initialValue: AppSettingsHistory(current: selectedSection.wrappedValue))
         _diffAppearanceDraft = State(initialValue: DiffAppearanceSettingsStore.shared.draft)
         _diffSyntaxHighlightingDraft = State(
             initialValue: AdvancedSettingsStore.shared.diffSyntaxHighlighting
@@ -57,23 +60,28 @@ struct AppSettingsView: View {
     }
 
     var body: some View {
-        AppSettingsDetailView(
-            section: selectedSection,
-            appState: appState,
-            accountController: accountController,
-            providerAccountController: providerAccountController,
-            aiProviderController: aiProviderController,
-            appUpdateController: appUpdateController,
-            customActionStore: customActionStore,
-            restrictedAIProviderAccess: restrictedAIProviderAccess,
-            diffAppearanceDraft: $diffAppearanceDraft,
-            diffSyntaxHighlightingDraft: $diffSyntaxHighlightingDraft
-        )
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        NavigationSplitView {
+            sidebar
+        } detail: {
+            AppSettingsDetailView(
+                section: selectedSection,
+                appState: appState,
+                accountController: accountController,
+                providerAccountController: providerAccountController,
+                aiProviderController: aiProviderController,
+                appUpdateController: appUpdateController,
+                customActionStore: customActionStore,
+                restrictedAIProviderAccess: restrictedAIProviderAccess,
+                diffAppearanceDraft: $diffAppearanceDraft,
+                diffSyntaxHighlightingDraft: $diffSyntaxHighlightingDraft
+            )
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .navigationTitle(selectedSection.title)
+                .toolbar { historyButtons }
+        }
         .frame(minWidth: 900, idealWidth: 920, minHeight: 540, idealHeight: 640)
-        .navigationTitle(selectedSection.title)
         .background(AppSettingsWindowControls(windowReference: windowReference))
-        .background(AppSettingsToolbar(selection: $selectedSection))
+        .onChange(of: selectedSection) { _, section in history.visit(section) }
         // Account flows started here (sync conflict, sign-in) pick the key window as their owner.
         .replacingSheet(item: accountSheetPresentation) { sheet in
             Group {
@@ -116,6 +124,50 @@ struct AppSettingsView: View {
         }
         .onChange(of: diffAppearanceDraft) { _, _ in applyDiffSettings() }
         .onChange(of: diffSyntaxHighlightingDraft) { _, _ in applyDiffSettings() }
+    }
+
+    private var sidebar: some View {
+        List(selection: sidebarSelection) {
+            ForEach(
+                AppSettingsSection.sidebarGroups(
+                    matching: searchText,
+                    licensingAvailable: accountController.licenseController != nil
+                ),
+                id: \.self
+            ) { group in
+                Section {
+                    ForEach(group) { section in
+                        Label(section.title, systemImage: section.systemImage)
+                            .tag(section)
+                    }
+                }
+            }
+        }
+        .listStyle(.sidebar)
+        .searchable(text: $searchText, placement: .sidebar, prompt: "Search")
+        .navigationSplitViewColumnWidth(220)
+        .toolbar(removing: .sidebarToggle)
+    }
+
+    private var sidebarSelection: Binding<AppSettingsSection?> {
+        Binding(
+            get: { selectedSection },
+            set: { if let section = $0 { selectedSection = section } }
+        )
+    }
+
+    @ToolbarContentBuilder
+    private var historyButtons: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button("Back", systemImage: "chevron.left") {
+                if let section = history.goBack() { selectedSection = section }
+            }
+            .disabled(!history.canGoBack)
+            Button("Forward", systemImage: "chevron.right") {
+                if let section = history.goForward() { selectedSection = section }
+            }
+            .disabled(!history.canGoForward)
+        }
     }
 
     private func reloadDiffDraftsFromStores() {

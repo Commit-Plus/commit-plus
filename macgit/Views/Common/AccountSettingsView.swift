@@ -18,7 +18,7 @@
 
 import SwiftUI
 
-struct ProfileSettingsView: View {
+struct AccountSettingsView: View {
     @ObservedObject var accountController: AccountSessionController
 
     @State private var authenticationMode: AuthenticationMode?
@@ -173,13 +173,9 @@ struct ProfileSettingsView: View {
                     }
                 }
             }
-
-            if let license = accountController.licenseController {
-                LicenseSettingsSection(controller: license)
-            }
         }
         .formStyle(.grouped)
-        .navigationTitle("Profile")
+        .navigationTitle("Account")
         .replacingSheet(item: $authenticationMode) { mode in
             AuthenticationSheet(controller: accountController, mode: mode)
         }

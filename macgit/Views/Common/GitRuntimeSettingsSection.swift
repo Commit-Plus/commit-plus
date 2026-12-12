@@ -27,7 +27,7 @@ struct GitRuntimeSettingsSection: View {
                     Text(preference.title).tag(preference)
                 }
             }
-            .pickerStyle(.segmented)
+            .pickerStyle(.menu)
             .disabled(viewModel.isBusy)
             .onChange(of: viewModel.selectedRuntimePreference) { _, preference in
                 Task { await viewModel.selectRuntimePreference(preference) }

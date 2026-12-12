@@ -15,5 +15,6 @@
 ## 3. Service shutdown (after a released app without the provider)
 
 - [ ] 3.1 Stop accepting requests, then remove the service and its scheduled jobs in `../landing-page`, with explicit authorization
+  - The deployed service and scheduled jobs were removed on 2026-12-12 at the owner's request, ahead of the app release. The source is still in `../landing-page`.
 - [ ] 3.2 Revoke the provider key and remove obsolete data per the privacy policy
 - [ ] 3.3 Archive this change and retire the local-only managed-inference spec

@@ -35,64 +35,6 @@ struct GeneralSettingsView: View {
 
             Section {
                 SettingsToggleRow(
-                    title: "Show Tags",
-                    detail: "Include tags as a dedicated section in the repository sidebar.",
-                    isOn: $appState.showTags
-                )
-
-                SettingsToggleRow(
-                    title: "Show Worktrees",
-                    detail: "Include worktrees as a dedicated section in the repository sidebar.",
-                    isOn: $appState.showWorktrees
-                )
-
-                SettingsToggleRow(
-                    title: "Show Git Flow",
-                    detail: "Include Git Flow in the Workspace section of the repository sidebar.",
-                    isOn: $appState.showGitFlow
-                )
-
-                SettingsToggleRow(
-                    title: "Show Reflog",
-                    detail: "Include Reflog in the Workspace section of the repository sidebar.",
-                    isOn: $appState.showWorkspaceReflog
-                )
-
-                SettingsToggleRow(
-                    title: "Show Pull Requests",
-                    detail: "Include Pull Requests in the Workspace section of the repository sidebar.",
-                    isOn: $appState.showWorkspacePullRequests
-                )
-
-                SettingsToggleRow(
-                    title: "Show Git LFS",
-                    detail: "Include Git LFS in the Workspace section of the repository sidebar.",
-                    isOn: $appState.showWorkspaceGitLFS
-                )
-
-                SettingsToggleRow(
-                    title: "Show submodules",
-                    detail: "Include Git submodules as a dedicated section in the repository sidebar.",
-                    isOn: $appState.showSubmodules
-                )
-
-                SettingsToggleRow(
-                    title: "Show subtrees",
-                    detail: "Include configured Git subtrees in the repository sidebar.",
-                    isOn: $appState.showSubtrees
-                )
-
-                SettingsToggleRow(
-                    title: "Show Issues",
-                    detail: "Include issue trackers such as Jira as a dedicated section in the repository sidebar.",
-                    isOn: $appState.showIssues
-                )
-            } header: {
-                Label("Repository Sidebar", systemImage: "sidebar.left")
-            }
-
-            Section {
-                SettingsToggleRow(
                     title: "Include remote branches",
                     detail: "Make remote branches available when filtering commit history.",
                     isOn: $appState.historyIncludeRemotes
@@ -107,7 +49,7 @@ struct GeneralSettingsView: View {
                         Text(mode.title).tag(mode)
                     }
                 }
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
             } header: {
                 Label("File Lists", systemImage: "list.bullet.indent")
             } footer: {
@@ -152,7 +94,7 @@ struct GeneralSettingsView: View {
             Button("Restore Defaults", role: .destructive, action: restoreDefaults)
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Window, Sidebar, History, and Pull & Fetch preferences on this page will be reset.")
+            Text("Window, History, and Pull & Fetch preferences on this page will be reset.")
         }
     }
 
@@ -162,14 +104,6 @@ struct GeneralSettingsView: View {
 
     private func restoreDefaults() {
         appState.fitRepositoryWindowsToScreen = false
-        appState.showGitFlow = true
-        appState.showWorkspaceReflog = true
-        appState.showWorkspacePullRequests = true
-        appState.showWorkspaceGitLFS = true
-        appState.showTags = true
-        appState.showWorktrees = true
-        appState.showSubmodules = false
-        appState.showSubtrees = false
         appState.historyIncludeRemotes = false
         appState.fileListMode = .list
         appState.autoFetchEnabled = false

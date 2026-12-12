@@ -21,7 +21,7 @@ struct GitProviderSettingsSection: View {
             controller: providerAccountController,
             isSignedIn: accountController.account != nil,
             onSignIn: presentSignIn,
-            onEnterLicense: accountController.licenseController == nil ? nil : { accountController.presentProfile() },
+            onEnterLicense: accountController.licenseController == nil ? nil : { accountController.presentLicense() },
             onUpgrade: {
                 Task { await accountController.openPricingOnWeb() }
             },

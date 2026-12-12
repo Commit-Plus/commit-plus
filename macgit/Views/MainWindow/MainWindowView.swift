@@ -816,6 +816,8 @@ struct MainWindowView: View {
                 releaseNotesPresentation = await ReleaseNotesPresentationStore.shared.claimPresentation()
                 if releaseNotesPresentation == nil {
                     await presentPromotionIfAvailable()
+                } else {
+                    LifetimeOfferSchedule.shared.skipThisLaunch()
                 }
             }
             .task(id: gitFlowConfigurationSyncTaskID) {
@@ -989,10 +991,13 @@ struct MainWindowView: View {
               !accountController.isLoading,
               (accountController.account == nil || accountController.entitlementLastUpdatedAt != nil),
               !accountController.hasLicenseAccess,
+              // One advertisement per launch.
+              !LifetimeOfferSchedule.shared.isDoneForThisLaunch,
               promotion.audience.contains(accountController.account == nil ? .free : accountController.entitlement.effectivePlan) else {
             ProPromotionPresentationStore.shared.releasePresentation()
             return
         }
+        LifetimeOfferSchedule.shared.skipThisLaunch()
         promotionPresentation = promotion
     }
 

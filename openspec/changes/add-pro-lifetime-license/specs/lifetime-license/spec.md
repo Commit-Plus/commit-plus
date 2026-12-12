@@ -56,12 +56,30 @@ Commit+ SHALL revalidate an active license in the background at most once per da
 - **THEN** the grace period is not extended and validation is required
 
 ### Requirement: Deactivate this Mac
-Commit+ SHALL let a user deactivate the license on this Mac, freeing one activation slot. Local license data SHALL be removed only after Polar confirms the deactivation or reports that the activation no longer exists.
+Commit+ SHALL let a user deactivate the license on this Mac, freeing one activation slot. Local license data SHALL be removed only after Polar confirms the deactivation. When Polar reports that it cannot find the key or activation, the app SHALL keep the activation ID, show the license as no longer valid, and remove it only when the user chooses to.
 
 #### Scenario: Successful deactivation
 - **WHEN** the user confirms deactivation while online
 - **THEN** the key is removed from this Mac and Pro access from the license ends
 
+#### Scenario: Deactivation after the key was rotated
+- **WHEN** the user deactivates while the stored key has been replaced in Polar's portal
+- **THEN** the activation ID stays on this Mac, so entering the new key reuses the activation
+
 #### Scenario: Offline deactivation
 - **WHEN** Polar cannot be reached
 - **THEN** the license stays active on this Mac and the user is asked to retry
+
+### Requirement: Manage the license in Polar's customer portal
+
+The app SHALL link to Polar's customer portal, where the buyer can view or rotate the license key and remove activated Macs.
+
+#### Scenario: Open the portal
+
+- **WHEN** the user chooses to manage the license from license settings or key entry
+- **THEN** the customer portal for the configured environment opens in the browser
+
+#### Scenario: Enter a rotated key
+
+- **WHEN** this Mac has an activation and the user enters the key that replaced its stored key
+- **THEN** the app keeps the existing activation and stores the new key

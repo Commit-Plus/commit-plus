@@ -474,11 +474,16 @@ struct RepoPickerView: View {
         }
     }
 
-    private func expandAllRepositoryFolders() {
+    private var listedTreeFolders: Set<URL> {
         var folders = Set(yourRepositoriesStore.folders)
         for row in RecentRepositoryTree.rows(repositories: visibleRepositories, expandedFolders: [], expandAll: true, roots: selectedTab == .yours ? yourRepositoriesStore.folders : []) {
             if case .folder(let folder, _) = row.content { folders.insert(folder) }
         }
+        return folders
+    }
+
+    private func expandAllRepositoryFolders() {
+        var folders = listedTreeFolders
         for repository in yourRepositoriesStore.repositories {
             var folder = repository.url.deletingLastPathComponent()
             while folder.path.count >= repository.rootURL.path.count {
@@ -772,16 +777,7 @@ struct RepoPickerView: View {
                 : yourRepositoriesStore.repositories.isEmpty)
 
             if repositoryListMode == .tree {
-                Button("Expand All", systemImage: "chevron.down.2", action: expandAllRepositoryFolders)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .sidebarPointingHandCursor()
-                    .help("Expand all folders")
-                Button("Collapse All", systemImage: "chevron.up.2", action: collapseAllRepositoryFolders)
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.borderless)
-                    .sidebarPointingHandCursor()
-                    .help("Collapse all folders")
+                expandCollapseAllButton
             }
 
             Button {
@@ -795,6 +791,22 @@ struct RepoPickerView: View {
             .help(repositoryListMode == .plain ? "Show as tree" : "Show as plain list")
             .accessibilityLabel(repositoryListMode == .plain ? "Show as tree" : "Show as plain list")
         }
+    }
+
+    /// Collapses when any listed folder is open, and expands everything otherwise.
+    private var expandCollapseAllButton: some View {
+        let collapses = !expandedRepositoryFolders.isDisjoint(with: listedTreeFolders)
+        let title = collapses ? "Collapse all folders" : "Expand all folders"
+        return Button {
+            if collapses { collapseAllRepositoryFolders() } else { expandAllRepositoryFolders() }
+        } label: {
+            Image(collapses ? "collapse-all" : "expand-all")
+                .frame(width: 28, height: 28)
+        }
+        .buttonStyle(.borderless)
+        .sidebarPointingHandCursor()
+        .help(title)
+        .accessibilityLabel(title)
     }
 
     @ViewBuilder

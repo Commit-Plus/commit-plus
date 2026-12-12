@@ -148,6 +148,34 @@ final class LicenseControllerTests: XCTestCase {
         XCTAssertEqual(store.license?.activationID, "activation-2")
     }
 
+    func testRotatedKeyReusesThisMacsActivation() async {
+        let controller = await activatedController()
+        service.rotatedKeys = ["KEY-ROTATED": "KEY-123456"]
+
+        await controller.activate(key: "KEY-ROTATED")
+
+        XCTAssertEqual(service.activatedKeys, ["KEY-123456"])
+        XCTAssertEqual(service.deactivations, 0)
+        XCTAssertEqual(store.license?.key, "KEY-ROTATED")
+        XCTAssertTrue(controller.state.grantsProAccess)
+    }
+
+    func testDeactivatingARotatedKeyKeepsTheActivationForTheNewOne() async {
+        let controller = await activatedController()
+        service.deactivationError = .invalidLicense
+        service.rotatedKeys = ["KEY-ROTATED": "KEY-123456"]
+
+        await controller.deactivate()
+
+        XCTAssertEqual(store.license?.activationID, "activation-1")
+        XCTAssertFalse(controller.state.grantsProAccess)
+
+        await controller.activate(key: "KEY-ROTATED")
+
+        XCTAssertEqual(service.activatedKeys, ["KEY-123456"])
+        XCTAssertTrue(controller.state.grantsProAccess)
+    }
+
     func testAnotherKeyReleasesThePreviousActivation() async {
         let controller = await activatedController()
 

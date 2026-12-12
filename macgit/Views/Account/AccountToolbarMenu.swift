@@ -25,9 +25,9 @@ struct AccountToolbarMenu: View {
         Menu {
             AccountMenuContent(controller: controller)
         } label: {
-            Label("Profile", systemImage: "person.crop.circle")
+            Label("Account", systemImage: "person.crop.circle")
         }
-        .help("Commit+ Profile")
+        .help("Commit+ Account")
     }
 }
 
@@ -50,7 +50,7 @@ struct AccountMenuContent: View {
             Text("Pro Lifetime license active")
         }
         if controller.licenseController != nil {
-            Button("License Key...", action: controller.presentProfile)
+            Button("License Key...", action: controller.presentLicense)
         }
 
         // A licensed Mac already has the Pro features, so it is not asked to upgrade.
@@ -67,14 +67,14 @@ struct AccountMenuContent: View {
                 Button("Create Account...", action: presentCreateAccount)
                     .disabled(!controller.cloudFeaturesAvailable)
             case .manageAccount:
-                Button("Profile...", action: controller.presentProfile)
+                Button("Account Settings...", action: controller.presentAccount)
             case .manageAccountAndSubscription:
                 Button("Manage Account & Subscription") {
                     Task { await controller.openAccountOnWeb() }
                 }
                 .disabled(controller.isOpeningAccountOnWeb)
             case .accounts:
-                Button("Git Provider Accounts...", action: controller.presentAccounts)
+                Button("Git Provider Accounts...", action: controller.presentGitProviderAccounts)
             case .syncLocked:
                 Button("Sync Settings · Sign In Required") {}
                     .disabled(true)

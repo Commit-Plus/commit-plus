@@ -18,6 +18,9 @@
 import SwiftUI
 
 struct GitSettingsView: View {
+    @ObservedObject var accountController: AccountSessionController
+    @ObservedObject var providerAccountController: GitProviderAccountController
+    @State private var providerPresentation = GitProviderSettingsPresentation()
     @State private var viewModel = GitSettingsViewModel()
     @FocusState private var focusedField: Field?
     @Environment(\.openWindow) private var openWindow
@@ -40,6 +43,12 @@ struct GitSettingsView: View {
         @Bindable var viewModel = viewModel
 
         Form {
+            GitProviderSettingsSection(
+                accountController: accountController,
+                providerAccountController: providerAccountController,
+                presentation: $providerPresentation
+            )
+
             GitRuntimeSettingsSection(viewModel: viewModel)
             GitLFSRuntimeSection()
             GitCredentialHelperSettingsSection(viewModel: viewModel)
@@ -139,6 +148,11 @@ struct GitSettingsView: View {
         }
         .formStyle(.grouped)
         .navigationTitle("Git")
+        .gitProviderSettingsPresentations(
+            accountController: accountController,
+            providerAccountController: providerAccountController,
+            presentation: $providerPresentation
+        )
         .disabled(viewModel.isLoading)
         .overlay {
             if viewModel.isLoading {

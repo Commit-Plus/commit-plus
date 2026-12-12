@@ -51,6 +51,8 @@
 	<string>$(COMMIT_PLUS_POLAR_LICENSE_BENEFIT_ID)</string>
 	<key>CommitPlusPolarOrganizationID</key>
 	<string>$(COMMIT_PLUS_POLAR_ORGANIZATION_ID)</string>
+	<key>CommitPlusPolarPortalURL</key>
+	<string>$(COMMIT_PLUS_POLAR_PORTAL_URL)</string>
 	<key>CommitPlusWebBaseURL</key>
 	<string>$(COMMIT_PLUS_WEB_BASE_URL)</string>
 	<key>GitHubOAuthClientID</key>

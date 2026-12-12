@@ -61,6 +61,13 @@ enum CommitPlusWebConfiguration {
         return url
     }
 
+    nonisolated static func repositoryURL() throws -> URL {
+        guard let url = URL(string: "https://github.com/Commit-Plus/commit-plus") else {
+            throw WebAccountSessionError.invalidBaseURL
+        }
+        return url
+    }
+
     nonisolated static func issueTrackerURL() throws -> URL {
         guard let url = URL(string: "https://github.com/Commit-Plus/commit-plus/issues") else {
             throw WebAccountSessionError.invalidBaseURL

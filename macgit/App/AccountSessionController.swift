@@ -242,12 +242,16 @@ final class AccountSessionController: ObservableObject {
         presentSheet(.authentication(mode), in: NSApp.keyWindow ?? NSApp.mainWindow)
     }
 
-    func presentProfile() {
-        openSettings(.profile)
+    func presentAccount() {
+        openSettings(.account)
     }
 
-    func presentAccounts() {
-        openSettings(.accounts)
+    func presentLicense() {
+        openSettings(.license)
+    }
+
+    func presentGitProviderAccounts() {
+        openSettings(.git)
     }
 
     func presentIntegrations() {

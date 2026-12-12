@@ -24,14 +24,17 @@ struct RepositoryWindowReader: NSViewRepresentable {
     let title: String
     var repositoryURL: URL? = nil
     var allowsTabbing = true
+    var alwaysShowsTabBar = false
 
     func makeNSView(context: Context) -> WindowReaderView {
         repositoryWindowContext.repositoryURL = repositoryURL
-        return WindowReaderView(
+        let view = WindowReaderView(
             repositoryWindowContext: repositoryWindowContext,
             title: title,
             allowsTabbing: allowsTabbing
         )
+        view.alwaysShowsTabBar = alwaysShowsTabBar
+        return view
     }
 
     func updateNSView(_ nsView: WindowReaderView, context: Context) {
@@ -39,7 +42,13 @@ struct RepositoryWindowReader: NSViewRepresentable {
         nsView.repositoryWindowContext = repositoryWindowContext
         nsView.title = title
         nsView.allowsTabbing = allowsTabbing
+        nsView.alwaysShowsTabBar = alwaysShowsTabBar
         nsView.configureWindow()
+    }
+
+    /// AppKit keeps the bar visible while a window has several tabs.
+    static func shouldToggleTabBar(alwaysShows: Bool, isVisible: Bool, tabCount: Int) -> Bool {
+        alwaysShows ? !isVisible : isVisible && tabCount <= 1
     }
 
     static func dismantleNSView(_ nsView: WindowReaderView, coordinator: Void) {
@@ -52,6 +61,10 @@ struct RepositoryWindowReader: NSViewRepresentable {
         var repositoryWindowContext: RepositoryWindowContext
         var title: String
         var allowsTabbing: Bool
+        var alwaysShowsTabBar = false
+        /// The preference last applied to this window. Applying only changes
+        /// leaves View > Show/Hide Tab Bar in charge in between.
+        private var appliedTabBarPreference: Bool?
 
         init(repositoryWindowContext: RepositoryWindowContext, title: String, allowsTabbing: Bool) {
             self.repositoryWindowContext = repositoryWindowContext
@@ -68,7 +81,33 @@ struct RepositoryWindowReader: NSViewRepresentable {
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            if let window {
+                // The tab bar can only be toggled once the window is on screen.
+                NotificationCenter.default.addObserver(
+                    self,
+                    selector: #selector(applyTabBarPreference),
+                    name: NSWindow.didBecomeKeyNotification,
+                    object: window
+                )
+            }
             configureWindow()
+        }
+
+        @objc func applyTabBarPreference() {
+            guard allowsTabbing, let window, window.isVisible,
+                  appliedTabBarPreference != alwaysShowsTabBar else { return }
+            let previous = appliedTabBarPreference
+            appliedTabBarPreference = alwaysShowsTabBar
+            // Off by default: never hide a bar this setting did not show.
+            guard alwaysShowsTabBar || previous == true else { return }
+            if RepositoryWindowReader.shouldToggleTabBar(
+                alwaysShows: alwaysShowsTabBar,
+                isVisible: window.tabGroup?.isTabBarVisible ?? false,
+                tabCount: window.tabbedWindows?.count ?? 1
+            ) {
+                window.toggleTabBar(nil)
+            }
         }
 
         func configureWindow() {
@@ -92,6 +131,10 @@ struct RepositoryWindowReader: NSViewRepresentable {
             }
             if window.titleVisibility != .hidden {
                 window.titleVisibility = .hidden
+            }
+            // Deferred so AppKit is not changed during a SwiftUI update.
+            DispatchQueue.main.async { [weak self] in
+                self?.applyTabBarPreference()
             }
         }
     }

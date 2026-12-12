@@ -49,6 +49,7 @@ final class AppState: ObservableObject {
     private static let refreshOnAppActiveKey = "refreshOnAppActive"
     private static let fileListModeKey = "fileListMode"
     private static let fitRepositoryWindowsToScreenKey = "fitRepositoryWindowsToScreen"
+    private static let alwaysShowRepositoryTabBarKey = "alwaysShowRepositoryTabBar"
     private static let settingsSyncEnabledKey = "settingsSyncEnabled"
     private static let searchFilterKey = "searchFilter"
     private static let preferredSearchFileApplicationKey = "preferredSearchFileApplication"
@@ -278,6 +279,12 @@ final class AppState: ObservableObject {
             userDefaults.set(fitRepositoryWindowsToScreen, forKey: Self.fitRepositoryWindowsToScreenKey)
         }
     }
+    /// Window layout of this Mac, so it stays out of settings sync.
+    @Published var alwaysShowRepositoryTabBar: Bool {
+        didSet {
+            userDefaults.set(alwaysShowRepositoryTabBar, forKey: Self.alwaysShowRepositoryTabBarKey)
+        }
+    }
     @Published var syncEnabled: Bool {
         didSet {
             userDefaults.set(syncEnabled, forKey: Self.settingsSyncEnabledKey)
@@ -355,6 +362,7 @@ final class AppState: ObservableObject {
         let fitRepositoryWindowsToScreen = userDefaults.object(
             forKey: Self.fitRepositoryWindowsToScreenKey
         ) as? Bool ?? false
+        let alwaysShowRepositoryTabBar = userDefaults.bool(forKey: Self.alwaysShowRepositoryTabBarKey)
         let syncEnabled = userDefaults.object(forKey: Self.settingsSyncEnabledKey) as? Bool ?? false
         let searchFilter = userDefaults.string(forKey: Self.searchFilterKey)
             .flatMap(SearchFilter.init(rawValue:)) ?? .all
@@ -426,6 +434,7 @@ final class AppState: ObservableObject {
         self.refreshOnAppActive = refreshOnAppActive
         self.fileListMode = fileListMode
         self.fitRepositoryWindowsToScreen = fitRepositoryWindowsToScreen
+        self.alwaysShowRepositoryTabBar = alwaysShowRepositoryTabBar
         self.syncEnabled = syncEnabled
         self.searchFilter = searchFilter
         self.preferredSearchFileApplicationBundleIdentifier = preferredSearchFileApplicationBundleIdentifier

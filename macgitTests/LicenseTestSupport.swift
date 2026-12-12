@@ -10,16 +10,24 @@ final class StubLicenseService: LicenseServing, @unchecked Sendable {
     private(set) var activatedKeys: [String] = []
     private(set) var validations = 0
     private(set) var deactivations = 0
+    /// Maps a rotated key to the key it replaced.
+    var rotatedKeys: [String: String] = [:]
+    private var activationKeys: [String: String] = [:]
 
     func activate(key: String, label: String) async throws -> String {
         if let activationError { throw activationError }
         activatedKeys.append(key)
-        return "activation-\(activatedKeys.count)"
+        let activationID = "activation-\(activatedKeys.count)"
+        activationKeys[activationID] = key
+        return activationID
     }
 
     func validate(key: String, activationID: String) async throws {
         validations += 1
         if let validationError { throw validationError }
+        if let owner = activationKeys[activationID], owner != (rotatedKeys[key] ?? key) {
+            throw LicenseError.invalidLicense
+        }
     }
 
     func deactivate(key: String, activationID: String) async throws {

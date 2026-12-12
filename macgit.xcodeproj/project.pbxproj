@@ -372,6 +372,7 @@
 				COMMIT_PLUS_POLAR_API_URL = "https://sandbox-api.polar.sh";
 				COMMIT_PLUS_POLAR_LICENSE_BENEFIT_ID = "e61cdaef-cb77-4f95-b8f3-6eb596553249";
 				COMMIT_PLUS_POLAR_ORGANIZATION_ID = "e59e1ab6-ab05-4805-90c6-2d6097105a4a";
+				COMMIT_PLUS_POLAR_PORTAL_URL = "https://sandbox.polar.sh/commit-plus/portal";
 				COMMIT_PLUS_WEB_BASE_URL = "https://commitplus.app";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;
@@ -433,8 +434,9 @@
 				CODE_SIGN_STYLE = Manual;
 				COMMIT_PLUS_DOCS_BASE_URL = "https://docs.commitplus.app/";
 				COMMIT_PLUS_POLAR_API_URL = "https://api.polar.sh";
-				COMMIT_PLUS_POLAR_LICENSE_BENEFIT_ID = "";
-				COMMIT_PLUS_POLAR_ORGANIZATION_ID = "";
+				COMMIT_PLUS_POLAR_LICENSE_BENEFIT_ID = "3c835ea0-f1ba-42f1-89ef-e53256d12aaf";
+				COMMIT_PLUS_POLAR_ORGANIZATION_ID = "ff49d926-8e3f-4f4a-9d4b-78b0d6c861c8";
+				COMMIT_PLUS_POLAR_PORTAL_URL = "https://polar.sh/commit-plus/portal";
 				COMMIT_PLUS_WEB_BASE_URL = "https://commitplus.app";
 				COMBINE_HIDPI_IMAGES = YES;
 				CURRENT_PROJECT_VERSION = 1;

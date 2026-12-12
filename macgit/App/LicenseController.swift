@@ -93,14 +93,16 @@ final class LicenseController: ObservableObject {
         }
     }
 
-    /// Reuses this Mac's activation of `key` while Polar still accepts it.
+    /// Reuses this Mac's activation while Polar still accepts it for `key`. A key rotated in
+    /// Polar's portal keeps its activations, so the new key must not take another slot.
     private func restoreStoredActivation(for key: String) async throws -> Bool {
-        guard var stored = license, stored.key == key else { return false }
+        guard var stored = license else { return false }
         do {
             try await client.validate(key: key, activationID: stored.activationID)
         } catch LicenseError.invalidLicense {
             return false
         }
+        stored.key = key
         stored.lastValidatedAt = now()
         stored.isRejected = false
         try store.save(stored)
@@ -169,12 +171,28 @@ final class LicenseController: ObservableObject {
         do {
             try await client.deactivate(key: license.key, activationID: license.activationID)
         } catch LicenseError.invalidLicense {
-            // Already gone on the server.
+            // A key rotated in Polar's portal gets the same answer while its activation still
+            // holds a slot, so keep the activation ID until the user decides.
+            reject(license)
+            return
         } catch {
             errorMessage = error.localizedDescription
             return
         }
         removeLocalLicense()
+    }
+
+    private func reject(_ license: StoredLicense) {
+        var rejected = license
+        rejected.isRejected = true
+        do {
+            try store.save(rejected)
+            self.license = rejected
+            errorMessage = "Polar did not confirm the deactivation."
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+        updateState()
     }
 
     /// Forgets a key Polar has already rejected, which may not be deactivatable.

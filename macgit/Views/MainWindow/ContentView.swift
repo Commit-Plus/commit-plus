@@ -101,7 +101,7 @@ struct ContentView: View {
                     providerAccountController: providerAccountController,
                     jiraConnectionController: jiraConnectionController,
                     aiProviderController: aiProviderController,
-                    onOpenAccounts: accountController.presentAccounts,
+                    onOpenAccounts: accountController.presentGitProviderAccounts,
                     windowContext: windowContext,
                     operationProgress: operationProgress
                 )
@@ -248,7 +248,8 @@ struct ContentView: View {
                 repositoryWindowContext: windowContext,
                 title: isWelcomeWindow ? "Welcome to Commit+" : (repositoryURL?.lastPathComponent ?? "Choose a Repository"),
                 repositoryURL: repositoryURL,
-                allowsTabbing: !isWelcomeWindow
+                allowsTabbing: !isWelcomeWindow,
+                alwaysShowsTabBar: appState.alwaysShowRepositoryTabBar
             )
         )
         .focusedSceneValue(
@@ -281,12 +282,19 @@ struct ContentView: View {
                 || showingKeepCurrentAlert || accountController.presentedSheet != nil
                 || operationProgress.activeOperation != nil
         ))
+        .modifier(LifetimeOfferAtLaunchModifier(
+            accountController: accountController,
+            isBlocked: showingCloneSheet || showingRepoPickerSheet
+                || showingKeepCurrentAlert || accountController.presentedSheet != nil
+                || operationProgress.activeOperation != nil
+        ))
+        .modifier(HelpSheetModifier(windowContext: windowContext, accountController: accountController))
         .sheetPresentationScope()
     }
 
     private func openWelcomeAccount() {
         if accountController.account != nil {
-            accountController.presentProfile()
+            accountController.presentAccount()
         } else {
             accountController.presentAuthentication(.signIn)
         }

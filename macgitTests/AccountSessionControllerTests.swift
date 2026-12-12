@@ -285,9 +285,9 @@ final class AccountSessionControllerTests: XCTestCase {
         )
 
         let navigation = expectation(forNotification: .showAppSettings, object: nil) { notification in
-            notification.userInfo?["section"] as? String == AppSettingsSection.accounts.rawValue
+            notification.userInfo?["section"] as? String == AppSettingsSection.git.rawValue
         }
-        controller.presentAccounts()
+        controller.presentGitProviderAccounts()
         wait(for: [navigation], timeout: 1)
         XCTAssertNil(controller.presentedSheet)
     }
@@ -297,9 +297,9 @@ final class AccountSessionControllerTests: XCTestCase {
             auth: FakeAccountAuth(current: nil), bootstrapStatus: .configured
         )
         let navigation = expectation(forNotification: .showAppSettings, object: nil) { notification in
-            notification.userInfo?["section"] as? String == AppSettingsSection.profile.rawValue
+            notification.userInfo?["section"] as? String == AppSettingsSection.account.rawValue
         }
-        controller.presentProfile()
+        controller.presentAccount()
         wait(for: [navigation], timeout: 1)
         XCTAssertNil(controller.presentedSheet)
     }

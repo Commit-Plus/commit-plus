@@ -17,6 +17,7 @@
 //
 import AppKit
 import GoogleSignIn
+import Combine
 import SwiftUI
 
 @main
@@ -39,9 +40,16 @@ struct macgitApp: App {
     @Environment(\.openWindow) private var openWindow
     @State private var selectedAppSettingsSection: AppSettingsSection = .general
     private let repositoryWindowLifecycleController = RepositoryWindowLifecycleController()
+    private let licenseJiraSync: AnyCancellable?
     @FocusedValue(\.repositoryWindowCommandState) private var repositoryWindowCommandState
     @FocusedValue(\.customActionCommandState) private var customActionCommandState
     @FocusedValue(\.gitFlowCommandState) private var gitFlowCommandState
+
+    /// Opens Settings directly, so menu commands also work with every window closed.
+    private func openSettingsWindow(_ section: AppSettingsSection) {
+        selectedAppSettingsSection = section
+        openWindow(id: "settings")
+    }
 
     init() {
         NSWindow.allowsAutomaticWindowTabbing = true
@@ -121,6 +129,19 @@ struct macgitApp: App {
         _providerAccountController = StateObject(wrappedValue: providerAccountController)
         let jiraConnectionController = JiraConnectionController()
         _jiraConnectionController = StateObject(wrappedValue: jiraConnectionController)
+        // Observed here because a license can be activated with only Settings open.
+        licenseJiraSync = licenseController?.$state
+            .map(\.grantsProAccess)
+            .removeDuplicates()
+            .dropFirst()
+            .sink { licensed in
+                Task { @MainActor in
+                    await jiraConnectionController.updateMacgitAccount(
+                        uid: accountController.account?.uid,
+                        licensed: licensed
+                    )
+                }
+            }
         let notificationController = GitHubNotificationController(tokenVault: providerTokenVault)
         _notificationController = StateObject(wrappedValue: notificationController)
         _appNotificationController = StateObject(wrappedValue: AppNotificationController(
@@ -329,18 +350,8 @@ struct macgitApp: App {
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
                     Task { await customActionStore.syncNow() }
                 }
-                .onChange(of: accountController.account?.uid, initial: true) { _, uid in
-                }
                 .onChange(of: accountController.account?.uid) { _, _ in
                     aiProviderController.invalidateAvailability()
-                }
-                .onChange(of: accountController.hasLicenseAccess) { _, licensed in
-                    Task {
-                        await jiraConnectionController.updateMacgitAccount(
-                            uid: accountController.account?.uid,
-                            licensed: licensed
-                        )
-                    }
                 }
                 .onChange(of: accountController.featureEntitlement) { _, _ in
                     providerAccountController.refreshConnectionAccess()
@@ -391,7 +402,7 @@ struct macgitApp: App {
                 appNotificationController: appNotificationController,
                 onConnect: {
                     NSApp.activate()
-                    selectedAppSettingsSection = .accounts
+                    selectedAppSettingsSection = .git
                     openWindow(id: "settings")
                 },
                 onAppNotification: openAppNotification,
@@ -440,16 +451,14 @@ struct macgitApp: App {
             }
 
             CommandGroup(after: .appInfo) {
+                if accountController.licenseController != nil {
+                    Button("License…") { openSettingsWindow(.license) }
+                }
                 Button("Check for Updates...") {
                     appUpdateController.checkForUpdates()
                 }
 
-                Button("Settings...") {
-                    WindowScopedNotification.post(
-                        name: .showAppSettings,
-                        userInfo: ["section": AppSettingsSection.general.rawValue]
-                    )
-                }
+                Button("Settings...") { openSettingsWindow(.general) }
                 .keyboardShortcut(",", modifiers: .command)
 
                 Button("Configure SSH Keys…") {
@@ -627,13 +636,17 @@ struct macgitApp: App {
                 .disabled(!hasOpenRepository)
             }
 
-            CommandMenu("Profile") {
+            CommandMenu("Account") {
                 AccountMenuContent(controller: accountController)
             }
 
             HeaderButtonsCommands(appState: appState)
 
             CommandGroup(replacing: .help) {
+                HelpSheetCommandButtons()
+
+                Divider()
+
                 Button("Follow @commitplus on X") {
                     openWebPage {
                         try CommitPlusWebConfiguration.socialURL()
@@ -649,6 +662,12 @@ struct macgitApp: App {
                 Button("Visit Commit+ Website") {
                     openWebPage {
                         try CommitPlusWebConfiguration.baseURL()
+                    }
+                }
+
+                Button("Commit+ GitHub Repository") {
+                    openWebPage {
+                        try CommitPlusWebConfiguration.repositoryURL()
                     }
                 }
 

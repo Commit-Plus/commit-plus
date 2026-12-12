@@ -41,12 +41,13 @@ struct WelcomeDashboardContent: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
+                        Button("Support Commit+", systemImage: "heart") { HelpSheetPresentation.show(.support) }
                         Button("Refresh", systemImage: "arrow.clockwise", action: onRefresh)
                             .labelStyle(.iconOnly)
                             .disabled(model.isLoading)
                             .help("Refresh local dashboard data")
                         if accountDisplayName != nil { GitHubNotificationBell() }
-                        Button("Profile", systemImage: "person.crop.circle", action: onOpenAccount)
+                        Button("Account", systemImage: "person.crop.circle", action: onOpenAccount)
                             .labelStyle(.iconOnly)
                             .help("Commit+ Account")
                     }

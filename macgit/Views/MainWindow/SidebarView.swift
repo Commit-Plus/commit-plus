@@ -396,13 +396,11 @@ struct SidebarView: View {
                     .menuStyle(.borderlessButton)
                     .disabled(isAccountMenuDisabled)
 
-                Menu {
-                    sidebarCreationMenu
-                } label: {
-                    Image(systemName: "plus")
-                }
-                .menuStyle(.borderlessButton)
-                .help("Create or add to repository")
+                Button("Support Commit+") { HelpSheetPresentation.show(.support) }
+                    .buttonStyle(.borderless)
+                    .font(.caption)
+                    .lineLimit(1)
+                    .sidebarPointingHandCursor()
 
                 Spacer()
 
@@ -846,15 +844,6 @@ struct SidebarView: View {
                 await loadSubtrees(force: false)
             }
         }
-    }
-
-    @ViewBuilder
-    private var sidebarCreationMenu: some View {
-        Button("Add Submodule...", systemImage: "plus", action: onRequestAddSubmodule)
-        Button("Add/Link Subtree...", systemImage: "plus", action: onRequestAddLinkSubtree)
-        Divider()
-        Button("New Branch...", systemImage: "arrow.triangle.branch", action: onRequestCreateBranch)
-        Button("New Tag...", systemImage: "tag", action: onRequestCreateTag)
     }
 
 }

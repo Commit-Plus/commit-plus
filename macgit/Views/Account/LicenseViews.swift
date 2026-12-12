@@ -9,6 +9,13 @@ enum LifetimeLicenseCopy {
     static func purchaseURL() -> URL? {
         (try? CommitPlusWebConfiguration.baseURL())?.appending(path: "pricing").withFragment("lifetime")
     }
+
+    /// Polar's customer portal: view or rotate the key and remove activated Macs.
+    static func portalURL(bundle: Bundle = .main) -> URL? {
+        guard let value = bundle.object(forInfoDictionaryKey: "CommitPlusPolarPortalURL") as? String,
+              let url = URL(string: value), url.scheme == "https" else { return nil }
+        return url
+    }
 }
 
 private extension URL {
@@ -82,6 +89,11 @@ struct LicenseKeyEntrySheet: View {
                 .onSubmit(activate)
                 .disabled(controller.isWorking)
 
+            if let url = LifetimeLicenseCopy.portalURL() {
+                Link("Find your key or free up a Mac on Polar", destination: url)
+                    .font(.callout)
+            }
+
             if let errorMessage = controller.errorMessage {
                 Label(errorMessage, systemImage: "exclamationmark.triangle.fill")
                     .font(.callout)
@@ -139,6 +151,10 @@ struct LicenseSettingsSection: View {
             case .rejected(let key):
                 LabeledContent("Status", value: "No longer valid on this Mac")
                 LabeledContent("License key", value: key)
+                Text("If you rotated the key in Polar's portal, enter the new one to keep using this Mac's activation. Otherwise, check that this Mac is not still listed there before removing the key.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
 
             if let errorMessage = controller.errorMessage, !showingKeyEntry {
@@ -150,6 +166,10 @@ struct LicenseSettingsSection: View {
             SettingsActionRow {
                 if controller.isWorking, !showingKeyEntry {
                     ProgressView().controlSize(.small)
+                }
+                if let url = LifetimeLicenseCopy.portalURL() {
+                    Button("Manage on Polar…") { openURL(url) }
+                        .help("View or rotate your license key and remove activated Macs")
                 }
                 actions
             }
@@ -194,6 +214,7 @@ struct LicenseSettingsSection: View {
             Button("Activate Again") {
                 Task { await controller.reactivate() }
             }
+            Button("Enter License Key…") { showingKeyEntry = true }
         }
     }
 }
