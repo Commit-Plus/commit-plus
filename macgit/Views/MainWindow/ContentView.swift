@@ -282,7 +282,7 @@ struct ContentView: View {
                 || showingKeepCurrentAlert || accountController.presentedSheet != nil
                 || operationProgress.activeOperation != nil
         ))
-        .modifier(LifetimeOfferAtLaunchModifier(
+        .modifier(LaunchOfferModifier(
             accountController: accountController,
             isBlocked: showingCloneSheet || showingRepoPickerSheet
                 || showingKeepCurrentAlert || accountController.presentedSheet != nil

@@ -13,6 +13,9 @@ final class ProPromotionPresentationStore {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
     }
 
+    /// True while the campaign is still downloading.
+    var isClaiming: Bool { loading }
+
     func claimPresentation() async -> ProPromotion? {
         guard !loading, reservedID == nil, !FirebaseBootstrap.isRunningUnitTests,
               FirebaseApp.app() != nil else { return nil }

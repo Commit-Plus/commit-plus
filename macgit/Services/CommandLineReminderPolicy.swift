@@ -21,6 +21,9 @@ import Foundation
 @MainActor
 final class CommandLineReminderPolicy {
     static let shared = CommandLineReminderPolicy()
+    /// Rare enough to leave most launches to other announcements.
+    static let daysBetweenReminders = 7
+    static let lastShownKey = "commandLineSetupLastShown"
     private let defaults: UserDefaults
     private var presentedThisLaunch = false
     private static let suppressionKey = "commandLineSetupDontRemind"
@@ -29,11 +32,22 @@ final class CommandLineReminderPolicy {
         self.defaults = defaults
     }
 
-    func claimPresentation(isReady: Bool) -> Bool {
+    func claimPresentation(isReady: Bool, now: Date = .now, calendar: Calendar = .current) -> Bool {
         guard !isReady, !presentedThisLaunch,
-              !defaults.bool(forKey: Self.suppressionKey) else { return false }
+              !defaults.bool(forKey: Self.suppressionKey),
+              isDue(now: now, calendar: calendar) else { return false }
         presentedThisLaunch = true
+        defaults.set(now, forKey: Self.lastShownKey)
         return true
+    }
+
+    private func isDue(now: Date, calendar: Calendar) -> Bool {
+        guard let last = defaults.object(forKey: Self.lastShownKey) as? Date else { return true }
+        let days = calendar.dateComponents(
+            [.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)
+        ).day ?? 0
+        // A negative count means the clock moved back; do not stay silent until it catches up.
+        return days < 0 || days >= Self.daysBetweenReminders
     }
 
     func dontRemind() {

@@ -365,6 +365,7 @@ struct CodeRemoteSheet: View {
             Button("Close", role: .cancel) { dismiss() }
                 .keyboardShortcut(.cancelAction)
             Button("Get Code Remote") {
+                CodeRemoteOfferSchedule.shared.didOpen()
                 if let url = URL(string: CommitPlusWebConfiguration.codeRemoteAddress) { openURL(url) }
                 dismiss()
             }

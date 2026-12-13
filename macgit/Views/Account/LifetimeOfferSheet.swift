@@ -3,27 +3,39 @@
 import AppKit
 import SwiftUI
 
-/// Presents the lifetime advertisement shortly after launch to users without Pro.
-struct LifetimeOfferAtLaunchModifier: ViewModifier {
+private enum LaunchOffer: String, Identifiable {
+    case lifetime, codeRemote
+    var id: Self { self }
+}
+
+/// Presents at most one advertisement shortly after launch: the lifetime license to users
+/// without Pro, otherwise Code Remote. Other announcements come first.
+struct LaunchOfferModifier: ViewModifier {
     @ObservedObject var accountController: AccountSessionController
     let isBlocked: Bool
 
     @AppStorage("hasAcceptedTermsOfService") private var hasAcceptedTerms = false
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.sheetPresentationCoordinator) private var sheetCoordinator
-    @State private var showingOffer = false
+    @State private var offer: LaunchOffer?
 
     func body(content: Content) -> some View {
         content
-            .replacingSheet(isPresented: $showingOffer) {
-                if let license = accountController.licenseController {
-                    LifetimeOfferSheet(license: license)
+            .replacingSheet(item: $offer) { offer in
+                switch offer {
+                case .lifetime:
+                    if let license = accountController.licenseController {
+                        LifetimeOfferSheet(license: license)
+                    }
+                case .codeRemote:
+                    CodeRemoteSheet()
                 }
             }
             .task(id: "\(hasAcceptedTerms)|\(scenePhase == .active)|\(accountController.isEntitlementResolved)") {
                 // Let release notes, sign-in, and setup sheets claim the window first.
                 try? await Task.sleep(for: .seconds(2))
-                while ReleaseNotesPresentationStore.shared.isClaiming, !Task.isCancelled {
+                while ReleaseNotesPresentationStore.shared.isClaiming
+                        || ProPromotionPresentationStore.shared.isClaiming, !Task.isCancelled {
                     try? await Task.sleep(for: .milliseconds(200))
                 }
                 guard !Task.isCancelled else { return }
@@ -38,10 +50,17 @@ struct LifetimeOfferAtLaunchModifier: ViewModifier {
               !accountController.isLoading,
               accountController.account == nil || accountController.isEntitlementResolved
         else { return }
-        let isEligible = !isBlocked && sheetCoordinator?.isPresenting != true
-            && accountController.isEligibleForLifetimeOffer
-        if LifetimeOfferSchedule.shared.takeChance(isEligible: isEligible) {
-            showingOffer = true
+        let isWindowFree = !isBlocked && sheetCoordinator?.isPresenting != true
+        if LifetimeOfferSchedule.shared.takeChance(
+            isEligible: isWindowFree && accountController.isEligibleForLifetimeOffer
+        ) {
+            offer = .lifetime
+        } else if CodeRemoteOfferSchedule.shared.takeChance(
+            // Release notes, a promotion, or the lifetime offer may already own this launch.
+            isSlotFree: isWindowFree && !LifetimeOfferSchedule.shared.isDoneForThisLaunch
+        ) {
+            LifetimeOfferSchedule.shared.skipThisLaunch()
+            offer = .codeRemote
         }
     }
 }
