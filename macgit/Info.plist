@@ -43,6 +43,8 @@
 	</array>
 	<key>CFBundleVersion</key>
 	<string>$(CURRENT_PROJECT_VERSION)</string>
+	<key>CommitPlusBackend</key>
+	<string>$(COMMIT_PLUS_BACKEND)</string>
 	<key>CommitPlusDocsBaseURL</key>
 	<string>$(COMMIT_PLUS_DOCS_BASE_URL)</string>
 	<key>CommitPlusPolarAPIURL</key>

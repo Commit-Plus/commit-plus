@@ -27,6 +27,9 @@ bash scripts/test-repository-catalog.sh
 
 # Whitespace check before handoff
 git diff --check
+
+# Debug app on the Firebase emulators started in ../landing-page (default), or ENV_HOST=prod
+scripts/run-app.sh
 ```
 
 There is no separate linter. Shared git hooks are enabled with `git config core.hooksPath .githooks` (pre-commit: advisory AGPL header check; pre-push: release tag must match `MARKETING_VERSION`). The app requires `macgit/GoogleService-Info.plist`; CI generates it from repository variables.

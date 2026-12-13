@@ -12,7 +12,7 @@ enum AppTelemetry {
     /// The persisted setting is written on every launch, so a test run cannot inherit a prior `true`.
     static func makeActivityController() -> AppActivityTelemetryController? {
         guard FirebaseApp.app() != nil else { return nil }
-        let shouldCollect = !FirebaseBootstrap.isRunningUnitTests
+        let shouldCollect = !FirebaseBootstrap.isRunningUnitTests && !FirebaseBootstrap.usesEmulator
             && ProcessInfo.processInfo.environment["XCODE_RUNNING_FOR_PREVIEWS"] != "1"
 
         // Debug usage deliberately counts alongside Release usage.
