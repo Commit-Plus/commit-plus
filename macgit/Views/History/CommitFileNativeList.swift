@@ -218,7 +218,8 @@ private final class CommitFileNativeCell: NSTableCellView {
         let name = URL(fileURLWithPath: change.path).lastPathComponent
         content.configure(.init(
             path: change.path, name: name, status: change.status.changeStyle,
-            subtitle: URL(fileURLWithPath: change.path).deletingLastPathComponent().path,
+            // Repository-relative: a file URL would resolve it against the app's working directory.
+            subtitle: "/" + (change.path as NSString).deletingLastPathComponent,
             detail: change.oldPath.map { "From: \($0)" },
             count: row.count, textScale: textScale
         ))

@@ -244,8 +244,9 @@ struct PullRequestChangesView: View {
     }
 
     private func directory(for path: String) -> String {
-        let directory = URL(fileURLWithPath: path).deletingLastPathComponent().path
-        return directory == "/" ? "" : directory
+        // Repository-relative: a file URL would resolve it against the app's working directory.
+        let directory = (path as NSString).deletingLastPathComponent
+        return directory.isEmpty ? "" : "/" + directory
     }
 
     private func statusSymbol(for status: CommitFileStatus) -> String {
