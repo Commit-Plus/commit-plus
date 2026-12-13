@@ -6,7 +6,7 @@ import SwiftUI
 struct AboutCommitPlusView: View {
     private static let otherProjects = [
         (name: "meetwidget.cam", address: "https://meetwidget.cam"),
-        (name: "CodeRemote", address: "https://coderemoteapp.github.io/web/"),
+        (name: "CodeRemote", address: CommitPlusWebConfiguration.codeRemoteAddress),
     ]
 
     private let bundle: Bundle

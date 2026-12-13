@@ -68,6 +68,9 @@ enum CommitPlusWebConfiguration {
         return url
     }
 
+    /// Another app by the same author, linked from About and the repository window.
+    nonisolated static let codeRemoteAddress = "https://coderemoteapp.github.io/web/"
+
     nonisolated static func issueTrackerURL() throws -> URL {
         guard let url = URL(string: "https://github.com/Commit-Plus/commit-plus/issues") else {
             throw WebAccountSessionError.invalidBaseURL

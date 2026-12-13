@@ -6,11 +6,13 @@ import SwiftUI
 /// A sheet the Help menu and sidebar open on a repository or Welcome window.
 enum HelpSheet: Identifiable {
     case support
+    case codeRemote
     case whatsNew(ReleaseNotesPresentation)
 
     var id: String {
         switch self {
         case .support: "support"
+        case .codeRemote: "codeRemote"
         case .whatsNew(let presentation): "whatsNew-\(presentation.version)"
         }
     }
@@ -60,6 +62,8 @@ struct HelpSheetModifier: ViewModifier {
                 switch sheet {
                 case .support:
                     SupportSheet(accountController: accountController)
+                case .codeRemote:
+                    CodeRemoteSheet()
                 case .whatsNew(let presentation):
                     ReleaseNotesSheet(presentation: presentation)
                 }

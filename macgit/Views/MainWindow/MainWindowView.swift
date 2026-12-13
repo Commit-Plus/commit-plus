@@ -1443,6 +1443,15 @@ struct MainWindowView: View {
             ideal: 220 * appState.textSize.scale,
             max: 600
         )
+        // Declared on the sidebar column so it sits beside the collapse button.
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) {
+                Button("Get CodeRemote") { HelpSheetPresentation.show(.codeRemote) }
+                .buttonStyle(.borderedProminent)
+                .tint(.codeRemoteClay)
+                .help("Get CodeRemote, another app by Thanh Tran")
+            }
+        }
     }
 
     private var currentBranchFallbackSyncStatus: BranchSyncStatus? {
