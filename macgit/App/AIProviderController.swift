@@ -870,7 +870,8 @@ final class AIProviderController: ObservableObject {
         branchName: String?,
         question: String,
         conversation: [RepositoryAIMessage] = [],
-        allowsBuiltInWorkflows: Bool = false
+        allowsBuiltInWorkflows: Bool = false,
+        onAnswerProgress: RepositoryAIAgentHarness.AnswerProgress? = nil
     ) async throws -> RepositoryAIAgentRunResult {
         try Task.checkCancellation()
         let normalizedQuestion = question.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -905,7 +906,8 @@ final class AIProviderController: ObservableObject {
             branchName: branchName,
             conversation: conversation,
             allowsBuiltInWorkflows: allowsBuiltInWorkflows,
-            provider: provider
+            provider: provider,
+            onAnswerProgress: onAnswerProgress
         )
         try Task.checkCancellation()
         guard providerID == selectedProviderID else {

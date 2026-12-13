@@ -17,8 +17,13 @@
 //
 
 import Foundation
+import os
 
 actor RepositoryAIAgentHarness {
+    /// The tool results gathered so far and the answer as written up to now.
+    /// An empty answer withdraws what was shown.
+    typealias AnswerProgress = @Sendable ([RepositoryAIAgentToolResult], String) async -> Void
+
     private let commandExecutor: any RepositoryAIGitCommandExecuting
     private let stateProvider: any RepositoryAIRepositoryStateProviding
     private let mutationContextProvider: (any RepositoryAIMutationContextProviding)?
@@ -60,7 +65,8 @@ actor RepositoryAIAgentHarness {
         branchName: String?,
         conversation: [RepositoryAIMessage] = [],
         allowsBuiltInWorkflows: Bool = true,
-        provider: any CommitMessageAIProvider
+        provider: any CommitMessageAIProvider,
+        onAnswerProgress: AnswerProgress? = nil
     ) async throws -> RepositoryAIAgentRunResult {
         try await withThrowingTaskGroup(of: RepositoryAIAgentRunResult.self) { group in
             group.addTask {
@@ -70,7 +76,8 @@ actor RepositoryAIAgentHarness {
                     branchName: branchName,
                     conversation: conversation,
                     allowsBuiltInWorkflows: allowsBuiltInWorkflows,
-                    provider: provider
+                    provider: provider,
+                    onAnswerProgress: onAnswerProgress
                 )
             }
             group.addTask {
@@ -91,7 +98,8 @@ actor RepositoryAIAgentHarness {
         branchName: String?,
         conversation: [RepositoryAIMessage],
         allowsBuiltInWorkflows: Bool = true,
-        provider: any CommitMessageAIProvider
+        provider: any CommitMessageAIProvider,
+        onAnswerProgress: AnswerProgress?
     ) async throws -> RepositoryAIAgentRunResult {
         let initialState = try await stateProvider.state(in: repositoryURL)
         // Mutation planning is additive. If its richer bounded snapshot cannot
@@ -103,19 +111,39 @@ actor RepositoryAIAgentHarness {
 
         while true {
             try Task.checkCancellation()
-            let turn = try await provider.generateRepositoryAgentTurn(
-                request: RepositoryAIAgentRequest(
-                    repositoryName: repositoryURL.lastPathComponent,
-                    branchName: branchName,
-                    question: question,
-                    conversation: conversation,
-                    previousToolResults: results,
-                    isFirstTurn: isFirstTurn,
-                    allowsBuiltInWorkflows: allowsBuiltInWorkflows,
-                    mutationContext: mutationContext,
-                    remoteOperationContext: remoteOperationContext
-                )
+            let turnRequest = RepositoryAIAgentRequest(
+                repositoryName: repositoryURL.lastPathComponent,
+                branchName: branchName,
+                question: question,
+                conversation: conversation,
+                previousToolResults: results,
+                isFirstTurn: isFirstTurn,
+                allowsBuiltInWorkflows: allowsBuiltInWorkflows,
+                mutationContext: mutationContext,
+                remoteOperationContext: remoteOperationContext
             )
+            let turn: RepositoryAIAgentTurn
+            // Only an answer backed by Git evidence can be accepted, so only that is shown early.
+            if let onAnswerProgress, results.contains(where: { $0.commandResult.succeeded }) {
+                let evidence = results
+                let written = OSAllocatedUnfairLock(initialState: "")
+                turn = try await provider.generateRepositoryAgentTurn(
+                    request: turnRequest,
+                    onTextDelta: { delta in
+                        let text = written.withLock { text in
+                            text += delta
+                            return text
+                        }
+                        await onAnswerProgress(evidence, text)
+                    }
+                )
+                // Text ahead of another tool call was not the answer.
+                if !turn.toolCalls.isEmpty {
+                    await onAnswerProgress(evidence, "")
+                }
+            } else {
+                turn = try await provider.generateRepositoryAgentTurn(request: turnRequest)
+            }
             try Task.checkCancellation()
             isFirstTurn = false
 

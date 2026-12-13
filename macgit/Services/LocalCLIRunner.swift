@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import os
 
 struct LocalCLIResult: Sendable {
     let status: Int32
@@ -30,6 +31,39 @@ protocol LocalCLIRunning: Sendable {
         directory: URL,
         timeout: Duration
     ) async throws -> LocalCLIResult
+    /// Like `run`, also delivering each line of output as the tool writes it.
+    func run(
+        executableURL: URL,
+        arguments: [String],
+        input: String,
+        directory: URL,
+        timeout: Duration,
+        onOutputLine: @escaping @Sendable (Data) async -> Void
+    ) async throws -> LocalCLIResult
+}
+
+extension LocalCLIRunning {
+    /// For runners that only have the output once the tool has exited.
+    func run(
+        executableURL: URL,
+        arguments: [String],
+        input: String,
+        directory: URL,
+        timeout: Duration,
+        onOutputLine: @escaping @Sendable (Data) async -> Void
+    ) async throws -> LocalCLIResult {
+        let result = try await run(
+            executableURL: executableURL,
+            arguments: arguments,
+            input: input,
+            directory: directory,
+            timeout: timeout
+        )
+        for line in result.standardOutput.split(separator: UInt8(ascii: "\n")) {
+            await onOutputLine(Data(line))
+        }
+        return result
+    }
 }
 
 struct ProcessLocalCLIRunner: LocalCLIRunning {
@@ -64,6 +98,28 @@ struct ProcessLocalCLIRunner: LocalCLIRunning {
         input: String,
         directory: URL,
         timeout: Duration
+    ) async throws -> LocalCLIResult {
+        try await execute(executableURL, arguments, input, directory, timeout, onOutputLine: nil)
+    }
+
+    func run(
+        executableURL: URL,
+        arguments: [String],
+        input: String,
+        directory: URL,
+        timeout: Duration,
+        onOutputLine: @escaping @Sendable (Data) async -> Void
+    ) async throws -> LocalCLIResult {
+        try await execute(executableURL, arguments, input, directory, timeout, onOutputLine: onOutputLine)
+    }
+
+    private func execute(
+        _ executableURL: URL,
+        _ arguments: [String],
+        _ input: String,
+        _ directory: URL,
+        _ timeout: Duration,
+        onOutputLine: (@Sendable (Data) async -> Void)?
     ) async throws -> LocalCLIResult {
         // Files rather than pipes: a large prompt or answer cannot block either side.
         let inputURL = directory.appendingPathComponent("stdin")
@@ -104,6 +160,10 @@ struct ProcessLocalCLIRunner: LocalCLIRunning {
         }
         try Task.checkCancellation()
         try process.run()
+        let hasExited = OSAllocatedUnfairLock(initialState: false)
+        let follower = onOutputLine.map { onLine in
+            Task.detached { await Self.follow(outputURL, until: hasExited, onLine: onLine) }
+        }
         let deadline = Task {
             try await Task.sleep(for: timeout)
             process.terminate()
@@ -118,6 +178,8 @@ struct ProcessLocalCLIRunner: LocalCLIRunning {
             process.terminate()
         }
         deadline.cancel()
+        hasExited.withLock { $0 = true }
+        await follower?.value
         let didTimeOut = (try? await deadline.value) ?? false
         try Task.checkCancellation()
         if didTimeOut { throw LocalCLIError.timedOut(executableURL.lastPathComponent) }
@@ -126,5 +188,27 @@ struct ProcessLocalCLIRunner: LocalCLIRunning {
             standardOutput: (try? Data(contentsOf: outputURL)) ?? Data(),
             standardError: (try? Data(contentsOf: errorURL)) ?? Data()
         )
+    }
+
+    /// Reads the growing output file and hands over every completed line.
+    private static func follow(
+        _ url: URL,
+        until hasExited: OSAllocatedUnfairLock<Bool>,
+        onLine: @Sendable (Data) async -> Void
+    ) async {
+        guard let reader = try? FileHandle(forReadingFrom: url) else { return }
+        defer { try? reader.close() }
+        var buffer = Data()
+        while true {
+            // Sampled before reading, so output written just before the exit is not missed.
+            let isLastPass = hasExited.withLock { $0 }
+            buffer.append((try? reader.readToEnd()) ?? Data())
+            while let newline = buffer.firstIndex(of: UInt8(ascii: "\n")) {
+                await onLine(Data(buffer[buffer.startIndex..<newline]))
+                buffer.removeSubrange(buffer.startIndex...newline)
+            }
+            if isLastPass { break }
+            try? await Task.sleep(for: .milliseconds(50))
+        }
     }
 }

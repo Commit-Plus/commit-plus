@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import Foundation
+import os
 
 /// A coding-agent CLI the user installed and signed in to on this Mac.
 enum LocalCLIKind: Sendable {
@@ -161,6 +162,26 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
         )
     }
 
+    /// Claude Code reports text as it is generated. Codex only reports finished
+    /// messages, and a structured answer is not readable until it is complete.
+    func streamRepositoryResponse(
+        request: RepositoryAIRequest,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> RepositoryAIAnswer {
+        guard kind == .claude, !request.requiresStructuredResponse else {
+            let answer = try await generateRepositoryResponse(request: request)
+            try Task.checkCancellation()
+            await onTextDelta(answer.text)
+            return answer
+        }
+        let text = try await complete(
+            instructions: RepositoryAIPrompt.instructions(for: request),
+            prompt: RepositoryAIPrompt.userPrompt(for: request),
+            onTextDelta: onTextDelta
+        )
+        return try RepositoryAIAnswerDecoder.decodeProviderText(text)
+    }
+
     func generateConflictResolution(
         request: ConflictAIResolutionRequest
     ) async throws -> ConflictAIResolutionResponse {
@@ -178,6 +199,20 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
     func generateRepositoryAgentTurn(
         request: RepositoryAIAgentRequest
     ) async throws -> RepositoryAIAgentTurn {
+        try await agentTurn(request, onTextDelta: nil)
+    }
+
+    func generateRepositoryAgentTurn(
+        request: RepositoryAIAgentRequest,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> RepositoryAIAgentTurn {
+        try await agentTurn(request, onTextDelta: kind == .claude ? onTextDelta : nil)
+    }
+
+    private func agentTurn(
+        _ request: RepositoryAIAgentRequest,
+        onTextDelta: (@Sendable (String) async -> Void)?
+    ) async throws -> RepositoryAIAgentTurn {
         let declarations = RepositoryAIAgentToolSchema.declarations(
             includingQuickActions: request.isFirstTurn,
             allowsBuiltInWorkflows: request.allowsBuiltInWorkflows,
@@ -194,7 +229,8 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
             You have no tools of your own. Commit+ runs the tools listed below for you. \
             Reply with JSON holding `text` and `toolCalls`. To use a tool, add its `name` and \
             `arguments` to `toolCalls`; Commit+ sends the results in the next request. To give \
-            your final answer, put it in `text` as Markdown and leave `toolCalls` empty.
+            your final answer, put it in `text` as Markdown and leave `toolCalls` empty. \
+            When you use a tool, leave `text` empty.
             \(request.isFirstTurn ? "This reply must contain at least one tool call." : "")
 
             Tools:
@@ -223,7 +259,8 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
         let text = try await complete(
             instructions: instructions,
             prompt: RepositoryAIPrompt.agentPrompt(for: request),
-            schema: schema
+            schema: schema,
+            onTextDelta: onTextDelta
         )
         guard let turn = try? JSONDecoder().decode(AgentTurn.self, from: Data(text.utf8)) else {
             throw RepositoryAIError.invalidResponse("\(kind.displayName) did not return a usable Git tool response.")
@@ -264,16 +301,23 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
     private func complete(
         instructions: String,
         prompt: String,
-        schema: [String: Any]? = nil
+        schema: [String: Any]? = nil,
+        onTextDelta: (@Sendable (String) async -> Void)? = nil
     ) async throws -> String {
         guard let executableURL = runner.executableURL(named: kind.executableName) else {
             throw CommitMessageGenerationError.providerUnavailable(kind.notInstalledReason)
         }
+        let instructions = """
+            \(instructions)
+
+            Ignore any notes about your own environment, working directory or tools: they do not \
+            describe the user's repository. Rely only on what this request contains.
+            """
         let schemaData = try schema.map { try JSONSerialization.data(withJSONObject: $0, options: [.sortedKeys]) }
         return try await withScratchDirectory { directory in
             switch kind {
             case .claude:
-                try await completeWithClaude(executableURL, instructions, prompt, schemaData, directory)
+                try await completeWithClaude(executableURL, instructions, prompt, schemaData, directory, onTextDelta)
             case .codex:
                 try await completeWithCodex(executableURL, instructions, prompt, schemaData, directory)
             }
@@ -285,7 +329,8 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
         _ instructions: String,
         _ prompt: String,
         _ schema: Data?,
-        _ directory: URL
+        _ directory: URL,
+        _ onTextDelta: (@Sendable (String) async -> Void)?
     ) async throws -> String {
         var arguments = [
             "-p",
@@ -294,9 +339,11 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
             "--strict-mcp-config",
             "--disable-slash-commands",
             "--no-session-persistence",
-            "--output-format", "json",
             "--system-prompt", instructions,
         ]
+        arguments += onTextDelta == nil
+            ? ["--output-format", "json"]
+            : ["--output-format", "stream-json", "--verbose", "--include-partial-messages"]
         if let schema {
             arguments += ["--json-schema", String(decoding: schema, as: UTF8.self)]
         }
@@ -306,15 +353,47 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
         if !modelStore.isThinkingEnabled {
             arguments += ["--effort", "low"]
         }
-        let result = try await runner.run(
-            executableURL: executableURL,
-            arguments: arguments,
-            input: prompt,
-            directory: directory,
-            timeout: timeout
-        )
-        let payload = try? JSONSerialization.jsonObject(with: result.standardOutput)
-        let response = (payload as? [String: Any]) ?? (payload as? [[String: Any]])?.last
+        let result: LocalCLIResult
+        let response: [String: Any]?
+        if let onTextDelta {
+            let answerText = OSAllocatedUnfairLock(initialState: StreamedJSONText())
+            result = try await runner.run(
+                executableURL: executableURL,
+                arguments: arguments,
+                input: prompt,
+                directory: directory,
+                timeout: timeout,
+                onOutputLine: { line in
+                    if schema == nil {
+                        if let delta = Self.claudeDelta("text_delta", field: "text", in: line) {
+                            await onTextDelta(delta)
+                        }
+                    } else if let fragment = Self.claudeDelta("input_json_delta", field: "partial_json", in: line) {
+                        // With a schema the answer arrives as the JSON of a structured reply.
+                        let delta = answerText.withLock { $0.append(fragment) }
+                        if !delta.isEmpty {
+                            await onTextDelta(delta)
+                        }
+                    }
+                }
+            )
+            // The last line of the stream carries the outcome.
+            response = result.standardOutput.split(separator: UInt8(ascii: "\n"))
+                .reversed()
+                .lazy
+                .compactMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+                .first { $0["type"] as? String == "result" }
+        } else {
+            result = try await runner.run(
+                executableURL: executableURL,
+                arguments: arguments,
+                input: prompt,
+                directory: directory,
+                timeout: timeout
+            )
+            let payload = try? JSONSerialization.jsonObject(with: result.standardOutput)
+            response = (payload as? [String: Any]) ?? (payload as? [[String: Any]])?.last
+        }
         let isError = response?["is_error"] as? Bool ?? false
         guard result.status == 0, !isError else {
             throw failure(result, message: response?["result"] as? String)
@@ -326,6 +405,16 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
             throw CommitMessageGenerationError.invalidResponse
         }
         return text
+    }
+
+    private static func claudeDelta(_ type: String, field: String, in line: Data) -> String? {
+        guard let message = try? JSONSerialization.jsonObject(with: line) as? [String: Any],
+              message["type"] as? String == "stream_event",
+              let event = message["event"] as? [String: Any],
+              event["type"] as? String == "content_block_delta",
+              let delta = event["delta"] as? [String: Any],
+              delta["type"] as? String == type else { return nil }
+        return delta[field] as? String
     }
 
     private func completeWithCodex(

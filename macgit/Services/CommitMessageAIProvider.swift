@@ -35,6 +35,11 @@ protocol CommitMessageAIProvider: Sendable {
     func generateRepositoryAgentTurn(
         request: RepositoryAIAgentRequest
     ) async throws -> RepositoryAIAgentTurn
+    /// Like the above, also reporting the turn's `text` while it is being written.
+    func generateRepositoryAgentTurn(
+        request: RepositoryAIAgentRequest,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> RepositoryAIAgentTurn
     func generateConflictResolution(
         request: ConflictAIResolutionRequest
     ) async throws -> ConflictAIResolutionResponse
@@ -66,6 +71,14 @@ extension CommitMessageAIProvider {
         request: RepositoryAIAgentRequest
     ) async throws -> RepositoryAIAgentTurn {
         throw CommitMessageGenerationError.providerNotImplemented
+    }
+
+    /// Providers without a streaming agent endpoint report nothing until the turn ends.
+    func generateRepositoryAgentTurn(
+        request: RepositoryAIAgentRequest,
+        onTextDelta: @escaping @Sendable (String) async -> Void
+    ) async throws -> RepositoryAIAgentTurn {
+        try await generateRepositoryAgentTurn(request: request)
     }
 
     func generateConflictResolution(

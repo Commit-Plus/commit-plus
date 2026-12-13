@@ -666,12 +666,18 @@ final class RepositoryAIChatController: ObservableObject {
             try Task.checkCancellation()
             switch mode {
             case .agent:
+                let answerID = UUID()
+                // Set up front so an interrupted answer is marked like any other.
+                streamingMessageID = answerID
                 let result = try await providerController.answerRepositoryQuestionWithAgent(
                     repositoryURL: repositoryURL,
                     branchName: branch,
                     question: normalized,
                     conversation: messages,
-                    allowsBuiltInWorkflows: workflowAccessDecision().isAllowed
+                    allowsBuiltInWorkflows: workflowAccessDecision().isAllowed,
+                    onAnswerProgress: { [weak self] toolResults, text in
+                        await self?.showAgentAnswer(text, toolResults: toolResults, id: answerID)
+                    }
                 )
                 try Task.checkCancellation()
                 if let quickAction = result.quickAction {
@@ -691,15 +697,9 @@ final class RepositoryAIChatController: ObservableObject {
                 } else if let remoteOperation = result.remoteOperation {
                     presentPendingRemoteOperation(remoteOperation)
                 } else {
-                    for toolResult in result.toolResults {
-                        messages.append(RepositoryAIMessage(
-                            role: .toolActivity,
-                            text: toolResult.commandResult.displayCommand,
-                            toolResult: toolResult
-                        ))
-                    }
-                    messages.append(RepositoryAIMessage(role: .assistant, text: result.answer))
+                    showAgentAnswer(result.answer, toolResults: result.toolResults, id: answerID)
                 }
+                streamingMessageID = nil
             case .fixedTool(let tool):
                 let messageID = beginStreamingAssistant()
                 streamingMessageID = messageID
@@ -823,6 +823,25 @@ final class RepositoryAIChatController: ObservableObject {
             citations: message.citations,
             evidenceManifest: message.evidenceManifest
         )
+        streamingRevision &+= 1
+    }
+
+    /// Shows the agent's answer under the Git commands it came from, updating it in
+    /// place while it streams. An empty answer removes what was shown.
+    private func showAgentAnswer(_ text: String, toolResults: [RepositoryAIAgentToolResult], id: UUID) {
+        guard !isStopping, !Task.isCancelled else { return }
+        if let index = messages.firstIndex(where: { $0.id == id }) {
+            if text.isEmpty {
+                messages.removeSubrange((index - toolResults.count)...index)
+            } else {
+                messages[index] = RepositoryAIMessage(id: id, role: .assistant, text: text)
+            }
+        } else if !text.isEmpty {
+            messages += toolResults.map {
+                RepositoryAIMessage(role: .toolActivity, text: $0.commandResult.displayCommand, toolResult: $0)
+            }
+            messages.append(RepositoryAIMessage(id: id, role: .assistant, text: text))
+        }
         streamingRevision &+= 1
     }
 
