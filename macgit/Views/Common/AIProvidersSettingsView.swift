@@ -39,10 +39,13 @@ struct AIProvidersSettingsView: View {
                     )
                 }
 
-                LabeledContent("Model") {
-                    Text(modelName(for: controller.selectedDescriptor)
-                        ?? (controller.selectedDescriptor.billing == .localCLI ? "CLI default" : "On-device"))
-                        .foregroundStyle(.secondary)
+                if controller.selectedDescriptor.billing == .localCLI {
+                    localCLIModelPicker
+                } else {
+                    LabeledContent("Model") {
+                        Text(modelName(for: controller.selectedDescriptor) ?? "On-device")
+                            .foregroundStyle(.secondary)
+                    }
                 }
             } header: {
                 Label("Default AI Provider", systemImage: "sparkles")
@@ -161,6 +164,29 @@ struct AIProvidersSettingsView: View {
         .task(id: controller.availabilityRevision) {
             await controller.refreshAvailability()
         }
+        .task(id: controller.selectedProviderID) {
+            await controller.refreshLocalCLIModels(for: controller.selectedProviderID)
+        }
+    }
+
+    private var localCLIModelPicker: some View {
+        let id = controller.selectedProviderID
+        let selected = controller.model(for: controller.selectedDescriptor)
+        let models = controller.models(forConnectedAccount: id)
+        return Picker("Model", selection: Binding(
+            get: { selected ?? "" },
+            set: { controller.selectLocalCLIModel($0.isEmpty ? nil : $0, for: id) }
+        )) {
+            Text("CLI default").tag("")
+            // A saved model stays selectable while the list loads or if the CLI dropped it.
+            if let selected, !models.contains(where: { $0.id == selected }) {
+                Text(selected).tag(selected)
+            }
+            ForEach(models) { model in
+                Text(model.name).tag(model.id)
+            }
+        }
+        .pickerStyle(.menu)
     }
 
     private func providerRow(_ descriptor: AIProviderDescriptor) -> some View {

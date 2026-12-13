@@ -107,6 +107,38 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
         }
     }
 
+    /// The models this CLI offers, or an empty list when it cannot say.
+    func availableModels() async -> [AIProviderModelOption] {
+        guard let executableURL = runner.executableURL(named: kind.executableName) else { return [] }
+        let arguments: [String]
+        let input: String
+        switch kind {
+        case .claude:
+            arguments = [
+                "-p", "--safe-mode", "--tools", "", "--strict-mcp-config", "--no-session-persistence",
+                "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+            ]
+            input = LocalCLIModelList.claudeRequest
+        case .codex:
+            arguments = ["debug", "models"]
+            input = ""
+        }
+        let result = try? await withScratchDirectory { directory in
+            try await runner.run(
+                executableURL: executableURL,
+                arguments: arguments,
+                input: input,
+                directory: directory,
+                timeout: .seconds(30)
+            )
+        }
+        guard let result, result.status == 0 else { return [] }
+        return switch kind {
+        case .claude: LocalCLIModelList.claudeModels(from: result.standardOutput)
+        case .codex: LocalCLIModelList.codexModels(from: result.standardOutput)
+        }
+    }
+
     func generateCommitMessage(
         request: CommitMessageGenerationRequest
     ) async throws -> GeneratedCommitMessage {
@@ -268,6 +300,9 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
         if let schema {
             arguments += ["--json-schema", String(decoding: schema, as: UTF8.self)]
         }
+        if let model = modelStore.customModel(for: kind.providerID) {
+            arguments += ["--model", model]
+        }
         if !modelStore.isThinkingEnabled {
             arguments += ["--effort", "low"]
         }
@@ -316,6 +351,9 @@ struct LocalCLIAIProvider: CommitMessageAIProvider {
             let schemaURL = directory.appendingPathComponent("schema.json")
             try schema.write(to: schemaURL)
             arguments += ["--output-schema", schemaURL.path]
+        }
+        if let model = modelStore.customModel(for: kind.providerID) {
+            arguments += ["--model", model]
         }
         if !modelStore.isThinkingEnabled {
             arguments += ["-c", "model_reasoning_effort=\"low\""]

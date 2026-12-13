@@ -121,7 +121,7 @@ final class AIProviderController: ObservableObject {
 
         for descriptor in registry.descriptors {
             availabilityByProviderID[descriptor.id] = descriptor.isImplemented ? .checking : .comingSoon
-            if descriptor.billing.usesPersonalCredential,
+            if descriptor.billing.usesPersonalCredential || descriptor.billing == .localCLI,
                let customModel = modelStore.customModel(for: descriptor.id) {
                 customModelsByProviderID[descriptor.id] = customModel
             }
@@ -495,6 +495,27 @@ final class AIProviderController: ObservableObject {
         if let models, !models.isEmpty {
             connectedAccountModels[id] = models
         }
+    }
+
+    // MARK: Local CLIs
+
+    func refreshLocalCLIModels(for id: AIProviderID) async {
+        guard let provider = registry.provider(for: id) as? LocalCLIAIProvider else { return }
+        let models = await provider.availableModels()
+        if !models.isEmpty {
+            connectedAccountModels[id] = models
+        }
+    }
+
+    /// `nil` leaves the choice to the CLI.
+    func selectLocalCLIModel(_ model: String?, for id: AIProviderID) {
+        guard registry.provider(for: id)?.descriptor.billing == .localCLI else { return }
+        if let model {
+            modelStore.saveCustomModel(model, for: id)
+        } else {
+            modelStore.resetModel(for: id)
+        }
+        customModelsByProviderID[id] = model
     }
 
     private func validateProviderAccess(_ descriptor: AIProviderDescriptor) throws {
