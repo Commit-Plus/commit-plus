@@ -23,15 +23,16 @@ See `README.md` for features and `CONTRIBUTING.md` for setup and coding conventi
 ## Firebase Ownership
 
 - Firebase backend logic has moved to the sibling `../landing-page` repository. Make changes to Firestore rules, Cloud Functions, backend tests, and feature-policy provisioning scripts there, following that repository's `AGENTS.md`.
-- Do not recreate or maintain Firebase backend logic in `macgit`. This repository owns only native Firebase client integration, local policy fallbacks, and app-side access checks.
-- For plan/feature changes, inspect the feature policy in `../landing-page` and keep its configuration aligned with the native client when needed. Distinguish local changes from deployed Firebase changes; do not claim deployment without verification.
+- Do not recreate or maintain Firebase backend logic in `macgit`. This repository owns only native Firebase client integration, the plan matrix, and app-side access checks.
+- Free/Pro access is decided only by `macgit/Models/FeatureAccessMatrix.swift`; the app does not read a feature policy from Firebase. The `featurePolicies/release` document in `../landing-page` serves older app versions only. Keep the pricing page there aligned with the matrix. Distinguish local changes from deployed Firebase changes; do not claim deployment without verification.
+- Tests must never reach production Firebase: the unit-test host configures a placeholder project (`FirebaseBootstrap.unitTestOptions`), and Firebase-related test classes are skipped. Do not undo either without being asked.
 - Do not run Firebase Emulator or emulator-backed tests, including through wrapper scripts. Use source review, syntax checks, and relevant builds; report emulator tests as not run.
 - Native client configuration is documented in `docs/firebase-setup.md`.
 
 ### Firebase Deployment Completeness
 
 - Treat a native Firebase contract change as cross-repository work. Before handing it off, compare the app's document paths, encoded field names and types, queries, callable names, and authorization assumptions with the owning source in `../landing-page`.
-- Determine whether the change requires publishing backend state. Examples include Firestore rule changes for new or removed fields, paths, types, or access conditions; Firestore indexes for new query shapes; Cloud Functions changes for callable, trigger, runtime, or server-side behavior; and feature-policy or other provisioned Firebase documents consumed by the app.
+- Determine whether the change requires publishing backend state. Examples include Firestore rule changes for new or removed fields, paths, types, or access conditions; Firestore indexes for new query shapes; Cloud Functions changes for callable, trigger, runtime, or server-side behavior; and other provisioned Firebase documents consumed by the app.
 - Do not consider the app change operationally complete merely because both repositories build. If a required Firebase deployment has not happened, state that explicitly as a blocker or remaining rollout step.
 - In particular, when `CloudSettingsDocument.encode` adds a field, verify that the deployed `validAppSettings` allowlist and type checks accept it. A locally updated rules file is insufficient: production writes will reject the entire document until those rules are released.
 - Before any production Firebase deployment, inspect the exact diff, confirm the Firebase project and smallest affected deploy target, and obtain explicit user authorization unless the request already includes deployment. Never broaden a rules-only deployment into Functions or other targets.

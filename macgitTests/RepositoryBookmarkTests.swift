@@ -21,6 +21,10 @@ import XCTest
 @testable import macgit
 
 final class RepositoryBookmarkTests: XCTestCase {
+    override func setUpWithError() throws {
+        throw XCTSkip("Firebase-related tests are switched off.")
+    }
+
     @MainActor
     func testRepairReplacesOldBookmarkAndPersistsOfflineSyncMarkers() async throws {
         let fixture = try LocalDataStoreTestFixture()

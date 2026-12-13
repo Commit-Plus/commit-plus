@@ -4,23 +4,9 @@ import XCTest
 
 @MainActor
 final class AppCloudLifecycleControllerTests: XCTestCase {
-    func testStartIsIdempotent() {
-        var starts = 0
-        let controller = AppCloudLifecycleController(
-            startFeaturePolicy: { starts += 1 },
-            synchronizeAccount: { _, _ in }
-        )
-
-        controller.start()
-        controller.start()
-
-        XCTAssertEqual(starts, 1)
-    }
-
     func testSameSessionSynchronizesOnlyOnceAcrossWindows() async {
         var synchronizedUIDs: [String] = []
         let controller = AppCloudLifecycleController(
-            startFeaturePolicy: {},
             synchronizeAccount: { account, _ in
                 synchronizedUIDs.append(account?.uid ?? "guest")
             }
@@ -41,7 +27,6 @@ final class AppCloudLifecycleControllerTests: XCTestCase {
         var releaseFirst: CheckedContinuation<Void, Never>?
         let firstStarted = expectation(description: "First session synchronization started")
         let controller = AppCloudLifecycleController(
-            startFeaturePolicy: {},
             synchronizeAccount: { account, _ in
                 synchronizedUIDs.append(account?.uid ?? "guest")
                 if account?.uid == "user-one" {
@@ -68,7 +53,6 @@ final class AppCloudLifecycleControllerTests: XCTestCase {
     func testCloudSyncToggleResynchronizesSameAccount() async {
         var sessions: [String] = []
         let controller = AppCloudLifecycleController(
-            startFeaturePolicy: {},
             synchronizeAccount: { account, cloudSyncEnabled in
                 sessions.append("\(account?.uid ?? "guest")|\(cloudSyncEnabled)")
             }

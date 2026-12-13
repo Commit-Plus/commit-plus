@@ -84,7 +84,6 @@ struct LifetimeOfferSheet: View {
     private static let benefits = [
         "Private repositories, pull requests, and issues",
         "Git Flow and Git LFS on every repository",
-        "Every AI provider, with your own key or account",
         "Up to 3 Macs, no account needed",
         "All future app updates",
     ]

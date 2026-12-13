@@ -63,7 +63,6 @@ struct GitLFSAccessView<Content: View>: View {
 
     private var taskID: String {
         [repositoryURL.absoluteString,
-         String(describing: featureAccessController.policy.rule(for: .gitLFS)),
          String(describing: accountController.featureEntitlement),
          String(describing: providerAccountController.accounts)].joined(separator: "|")
     }

@@ -26,24 +26,24 @@ struct FeatureAccessResolver {
         entitlement: AccountEntitlement,
         repositoryVisibility: RepositoryVisibility? = nil
     ) -> FeatureAccessDecision {
-        let featureRule = policy.rule(for: feature)
-        guard featureRule.enabled else { return .denied(.featureDisabled) }
-
         let hasProAccess = entitlement.hasProAccess
-        let planRule = hasProAccess ? featureRule.pro : featureRule.free
-        guard planRule.enabled else {
+        let plans = policy.plans(for: feature)
+        let access = hasProAccess ? plans.pro : plans.free
+        switch access {
+        case .no:
             return .denied(hasProAccess ? .featureDisabled : .requiresPro)
+        case .yes:
+            return .allowed
+        case .publicRepositories, .publicAndLocalRepositories, .allRepositories:
+            break
         }
-
-        guard let scope = planRule.repositoryScope else { return .allowed }
-        guard let repositoryVisibility else {
+        guard let repositoryVisibility, repositoryVisibility != .unknown else {
             return .denied(.repositoryVisibilityUnavailable)
         }
 
-        switch (scope, repositoryVisibility) {
-        case (_, .unknown):
-            return .denied(.repositoryVisibilityUnavailable)
-        case (.all, _), (.public, .public), (.publicOrLocal, .public), (.publicOrLocal, .local):
+        switch (access, repositoryVisibility) {
+        case (.allRepositories, _), (.publicRepositories, .public),
+             (.publicAndLocalRepositories, .public), (.publicAndLocalRepositories, .local):
             return .allowed
         default:
             return .denied(hasProAccess ? .repositoryScopeNotAllowed : .requiresPro)

@@ -11,26 +11,16 @@ final class AppCloudLifecycleController: ObservableObject {
         case session(uid: String?, cloudSyncEnabled: Bool)
     }
 
-    private let startFeaturePolicy: () -> Void
     private let synchronizeAccount: (AccountSnapshot?, Bool) async -> Void
-    private var didStart = false
     private var accountRequest = AccountRequest.notStarted
     private var pendingAccount: (request: AccountRequest, account: AccountSnapshot?, cloudSyncEnabled: Bool)?
     private var isSynchronizingAccount = false
     private var accountWaiters: [CheckedContinuation<Void, Never>] = []
 
     init(
-        startFeaturePolicy: @escaping () -> Void,
         synchronizeAccount: @escaping (AccountSnapshot?, Bool) async -> Void
     ) {
-        self.startFeaturePolicy = startFeaturePolicy
         self.synchronizeAccount = synchronizeAccount
-    }
-
-    func start() {
-        guard !didStart else { return }
-        didStart = true
-        startFeaturePolicy()
     }
 
     /// `cloudSyncEnabled` mirrors the account's "Sync app settings" toggle; when it is off,

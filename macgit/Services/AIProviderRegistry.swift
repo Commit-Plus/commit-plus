@@ -34,7 +34,8 @@ struct AIProviderRegistry: Sendable {
         httpClient: any AIProviderHTTPClient = URLSessionAIProviderHTTPClient(),
         chatGPTSession: ChatGPTAccountSession? = nil,
         chatGPTCodexSession: ChatGPTAccountSession? = nil,
-        copilotSession: GitHubCopilotAccountSession? = nil
+        copilotSession: GitHubCopilotAccountSession? = nil,
+        cliRunner: any LocalCLIRunning = ProcessLocalCLIRunner()
     ) -> Self {
         let providers: [any CommitMessageAIProvider] = [
             AppleIntelligenceCommitMessageProvider(),
@@ -67,6 +68,8 @@ struct AIProviderRegistry: Sendable {
                 modelStore: modelStore,
                 httpClient: httpClient
             ),
+            LocalCLIAIProvider(kind: .claude, runner: cliRunner, modelStore: modelStore),
+            LocalCLIAIProvider(kind: .codex, runner: cliRunner, modelStore: modelStore),
             AnthropicCommitMessageProvider(
                 credentialStore: credentialStore,
                 modelStore: modelStore,

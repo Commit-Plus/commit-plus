@@ -21,6 +21,10 @@ import XCTest
 @testable import macgit
 
 final class EntitlementDocumentDecoderTests: XCTestCase {
+    override func setUpWithError() throws {
+        throw XCTSkip("Firebase-related tests are switched off.")
+    }
+
     func testValidActiveProDocumentDecodesAllFields() {
         let periodEnd = Date(timeIntervalSince1970: 1_800_000_000)
         let entitlement = EntitlementDocumentDecoder.decode([

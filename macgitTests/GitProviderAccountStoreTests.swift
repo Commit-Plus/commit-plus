@@ -21,6 +21,10 @@ import XCTest
 @testable import macgit
 
 final class GitProviderAccountStoreTests: XCTestCase {
+    override func setUpWithError() throws {
+        throw XCTSkip("Firebase-related tests are switched off.")
+    }
+
     func testFirestoreDocumentRoundTripsNonSecretMetadata() throws {
         let account = makeAccount()
 

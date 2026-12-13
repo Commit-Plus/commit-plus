@@ -178,8 +178,8 @@ final class AICommitMessageTests: XCTestCase {
 
         XCTAssertEqual(
             ids,
-            [.appleIntelligence, .openAI, .googleGemini, .chatGPTSubscription, .chatGPTCodex,
-             .anthropic, .deepSeek, .openRouter, .groq]
+            [.appleIntelligence, .openAI, .googleGemini, .githubCopilot, .chatGPTSubscription, .chatGPTCodex,
+             .claudeCLI, .codexCLI, .anthropic, .deepSeek, .openRouter, .groq]
         )
         XCTAssertEqual(registry.provider(for: .chatGPTSubscription)?.descriptor.billing, .connectedAccount)
         let codex = registry.provider(for: .chatGPTCodex)?.descriptor

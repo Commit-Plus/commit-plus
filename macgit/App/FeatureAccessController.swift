@@ -21,39 +21,10 @@ import Foundation
 
 @MainActor
 final class FeatureAccessController: ObservableObject {
-    @Published private(set) var policy: FeatureAccessPolicy
-    @Published private(set) var policyError: String?
-    @Published private(set) var policyLastUpdatedAt: Date?
-    @Published private(set) var isUsingCachedPolicy = false
+    let policy: FeatureAccessPolicy
 
-    private let provider: FeaturePolicyProviding?
-    private let cache: FeaturePolicyCaching
-    private var observation: ObservationToken?
-    private var didStart = false
-
-    init(
-        provider: FeaturePolicyProviding?,
-        cache: FeaturePolicyCaching
-    ) {
-        self.provider = provider
-        self.cache = cache
-
-        if let cached = cache.load() {
-            policy = cached.policy
-            policyLastUpdatedAt = cached.updatedAt
-            isUsingCachedPolicy = true
-        } else {
-            policy = .bundled
-        }
-
-    }
-
-    /// The cached or bundled policy is immediately available. Live policy
-    /// updates begin once the first app window has finished initial setup.
-    func start() {
-        guard !didStart else { return }
-        didStart = true
-        startObservation()
+    init(policy: FeatureAccessPolicy = .bundled) {
+        self.policy = policy
     }
 
     func decision(
@@ -66,28 +37,5 @@ final class FeatureAccessController: ObservableObject {
             entitlement: entitlement,
             repositoryVisibility: repositoryVisibility
         )
-    }
-
-    private func startObservation() {
-        guard let provider else { return }
-        observation = provider.observe(
-            onChange: { [weak self] policy in
-                guard let self else { return }
-                let updatedAt = Date.now
-                self.policy = policy
-                policyError = nil
-                policyLastUpdatedAt = updatedAt
-                isUsingCachedPolicy = false
-                cache.save(CachedFeatureAccessPolicy(policy: policy, updatedAt: updatedAt))
-            },
-            onError: { [weak self] message in
-                self?.policyError = message
-                self?.isUsingCachedPolicy = self?.policyLastUpdatedAt != nil
-            }
-        )
-    }
-
-    deinit {
-        observation?.cancel()
     }
 }

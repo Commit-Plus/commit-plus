@@ -35,7 +35,6 @@ struct ProUpgradeSheet: View {
 
     private static let comparisonRows = [
         (feature: "Number of devices", free: "1", pro: "3"),
-        (feature: "BYOK AI providers", free: "OpenAI & Gemini", pro: "Full"),
         (feature: "View and manage PRs", free: "Public repositories", pro: "Full"),
         (feature: "Git LFS", free: "Public repositories", pro: "Full"),
         (feature: "Git Flow", free: "Public & local repositories", pro: "Full"),
@@ -174,12 +173,12 @@ struct ProUpgradeSheet: View {
     private var upgradeDescription: String {
         switch feature {
         case .pullRequests, .gitFlow, .gitLFS, .hostedIssues:
-            "Upgrade to Commit+ Pro to use \(feature.displayName) in private repositories, plus advanced workflows and AI tools across your Macs."
+            "Upgrade to Commit+ Pro to use \(feature.displayName) in private repositories, plus advanced workflows across your Macs."
         case .aiCommitMessage, .repositoryChat, .repositoryAIActions, .aiConflictResolution, .aiBringYourOwnKey,
              .multipleProviderAccounts, .branchMergeDetection, .jiraIssues:
-            "Upgrade to Commit+ Pro to use \(feature.displayName), plus advanced workflows and AI tools across your Macs."
+            "Upgrade to Commit+ Pro to use \(feature.displayName), plus advanced workflows across your Macs."
         case .privateRepositories:
-            "Upgrade to Commit+ Pro for advanced workflows and AI tools in private repositories across your Macs."
+            "Upgrade to Commit+ Pro for advanced workflows in private repositories across your Macs."
         }
     }
 

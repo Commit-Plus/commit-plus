@@ -184,7 +184,6 @@ struct MainWindowView: View {
     @State var featureAccessNotice: FeatureAccessNotice?
     @State var proUpgradePresentation: ProUpgradePresentation?
     @State var proUpgradeErrorMessage: String?
-    @State private var showingRepositoryAISignIn = false
     @State private var repoIconName: String = "code-branch"
     @State private var backgroundErrorDetail: RepositoryBackgroundActivityItem?
     @State private var remoteURLString: String = ""
@@ -350,9 +349,6 @@ struct MainWindowView: View {
             })
             .alert(item: $featureAccessNotice) { notice in
                 featureAccessAlert(for: notice)
-            }
-            .replacingSheet(isPresented: $showingRepositoryAISignIn) {
-                AICommitMessageLoginRequiredSheet(controller: accountController, feature: .repositoryChat)
             }
             .replacingSheet(item: $proUpgradePresentation) { presentation in
                 ProUpgradeSheet(
@@ -1824,8 +1820,6 @@ struct MainWindowView: View {
 
     private var hostedIssueAccessContextKey: String {
         [
-            String(featureAccessController.policy.revision),
-            String(describing: featureAccessController.policy.rule(for: .hostedIssues)),
             accountController.featureEntitlement.plan.rawValue,
             accountController.featureEntitlement.access.rawValue,
             hostedIssueController.selectedRemote?.name ?? "",
@@ -1841,8 +1835,6 @@ struct MainWindowView: View {
             "\($0.id)-\(String(describing: $0.tokenStatus))"
         }.joined(separator: ",")
         return [
-            String(featureAccessController.policy.revision),
-            String(describing: featureAccessController.policy.rule(for: .pullRequests)),
             accountController.featureEntitlement.plan.rawValue,
             accountController.featureEntitlement.access.rawValue,
             accounts,
@@ -2044,15 +2036,6 @@ struct MainWindowView: View {
     }
 
     private func requestRepositoryChatAccess() {
-        guard accountController.account != nil || accountController.hasLicenseAccess else {
-            if accountController.licenseController == nil {
-                accountController.presentAuthentication(.signIn)
-            } else {
-                showingRepositoryAISignIn = true
-            }
-            return
-        }
-
         switch featureAccessController.decision(
             for: .repositoryChat,
             entitlement: accountController.featureEntitlement

@@ -94,12 +94,7 @@ struct macgitApp: App {
             licenseController: licenseController
         )
         _accountController = StateObject(wrappedValue: accountController)
-        let featureAccessController = FeatureAccessController(
-            provider: cloudFeaturesEnabled
-                ? FirestoreFeaturePolicyStore()
-                : nil,
-            cache: UserDefaultsFeaturePolicyCache()
-        )
+        let featureAccessController = FeatureAccessController()
         _featureAccessController = StateObject(wrappedValue: featureAccessController)
         let providerConfiguration = GitHubProviderAuthConfiguration.appConfiguration()
         let gitLabProviderConfiguration = GitLabProviderAuthConfiguration.appConfiguration()
@@ -152,8 +147,7 @@ struct macgitApp: App {
             restrictedProviderAccess: {
                 featureAccessController.decision(
                     for: .aiBringYourOwnKey,
-                    entitlement: accountController.account == nil && !accountController.hasLicenseAccess
-                        ? .free : accountController.featureEntitlement
+                    entitlement: accountController.featureEntitlement
                 )
             }
         ))
@@ -190,7 +184,6 @@ struct macgitApp: App {
         )
         _cloudLifecycleController = StateObject(
             wrappedValue: AppCloudLifecycleController(
-                startFeaturePolicy: featureAccessController.start,
                 synchronizeAccount: { account, cloudSyncEnabled in
                     async let providerAccounts: Void = providerAccountController.updateMacgitAccount(
                         account,
@@ -341,7 +334,6 @@ struct macgitApp: App {
                     await appNotificationController.load()
                 }
                 .task(id: "\(accountController.account?.uid ?? "signed-out")|\(accountController.cloudSyncUID != nil)") {
-                    cloudLifecycleController.start()
                     await cloudLifecycleController.updateAccount(
                         accountController.account,
                         cloudSyncEnabled: accountController.cloudSyncUID != nil

@@ -40,13 +40,14 @@ struct AIProvidersSettingsView: View {
                 }
 
                 LabeledContent("Model") {
-                    Text(modelName(for: controller.selectedDescriptor) ?? "On-device")
+                    Text(modelName(for: controller.selectedDescriptor)
+                        ?? (controller.selectedDescriptor.billing == .localCLI ? "CLI default" : "On-device"))
                         .foregroundStyle(.secondary)
                 }
             } header: {
                 Label("Default AI Provider", systemImage: "sparkles")
             } footer: {
-                Text("This provider is used for AI features throughout Commit+. It powers commit-message generation, repository chat, AI actions, and conflict resolution.")
+                Text("This provider is used for AI features throughout Commit+. It powers commit-message generation, repository chat, AI actions, and conflict resolution. Claude CLI and Codex CLI appear in this menu and use the tools installed and signed in on this Mac.")
             }
 
             Section {

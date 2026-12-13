@@ -34,4 +34,6 @@ struct AIProviderID: RawRepresentable, Hashable, Codable, Sendable {
     static let deepSeek = Self(rawValue: "deepseek")
     static let openRouter = Self(rawValue: "openrouter")
     static let groq = Self(rawValue: "groq")
+    static let claudeCLI = Self(rawValue: "claude-cli")
+    static let codexCLI = Self(rawValue: "codex-cli")
 }

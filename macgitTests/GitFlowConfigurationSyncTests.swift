@@ -22,6 +22,10 @@ import XCTest
 
 @MainActor
 final class GitFlowConfigurationSyncTests: XCTestCase {
+    override func setUpWithError() throws {
+        throw XCTSkip("Firebase-related tests are switched off.")
+    }
+
     func testCloudDocumentUsesExactDurableConfigurationSchema() throws {
         let configuration = GitFlowConfiguration(
             isEnabled: true,

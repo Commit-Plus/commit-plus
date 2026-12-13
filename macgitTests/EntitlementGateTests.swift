@@ -305,25 +305,6 @@ final class LicenseProAccessTests: XCTestCase {
         XCTAssertFalse(controller.hasLicenseAccess)
         XCTAssertEqual(controller.featureEntitlement, .free)
     }
-
-    func testGlobalKillSwitchStillApplies() {
-        let policy = FeatureAccessPolicy(
-            schemaVersion: FeatureAccessPolicy.supportedSchemaVersion,
-            revision: 99,
-            features: [.gitLFS: FeaturePolicyRule(
-                enabled: false,
-                free: PlanFeatureRule(enabled: true, repositoryScope: .all),
-                pro: PlanFeatureRule(enabled: true, repositoryScope: .all)
-            )]
-        )
-
-        XCTAssertEqual(
-            FeatureAccessResolver(policy: policy).decision(
-                for: .gitLFS, entitlement: .lifetimeLicense, repositoryVisibility: .private
-            ),
-            .denied(.featureDisabled)
-        )
-    }
 }
 
 private final class FakeObservationToken: ObservationToken {

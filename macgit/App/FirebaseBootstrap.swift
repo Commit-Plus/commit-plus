@@ -25,11 +25,10 @@ import FirebaseCore
 import Foundation
 
 enum FirebaseBootstrap {
-    /// Unit tests launch the real app as their host. Anything that opens the
-    /// shared Firestore LevelDB cache makes concurrent/parallel test hosts abort
-    /// at launch with "Failed to open DB". Production stays unchanged; tests only
-    /// skip the cloud-backed stores. `FirebaseApp` is still configured so
-    /// Auth-backed members stay constructible.
+    /// Unit tests launch the real app as their host. They skip the cloud-backed
+    /// stores (the shared Firestore LevelDB cache makes concurrent test hosts
+    /// abort) and configure Firebase for a project that does not exist, so a test
+    /// run cannot read, write or log anything in production.
     static var isRunningUnitTests: Bool {
         ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
             || NSClassFromString("XCTestCase") != nil
@@ -40,6 +39,11 @@ enum FirebaseBootstrap {
             return .configured
         }
 
+        if isRunningUnitTests {
+            FirebaseApp.configure(options: unitTestOptions())
+            return .configured
+        }
+
         guard let path = bundle.path(forResource: "GoogleService-Info", ofType: "plist"),
               let options = FirebaseOptions(contentsOfFile: path) else {
             return .missingConfiguration
@@ -47,5 +51,16 @@ enum FirebaseBootstrap {
 
         FirebaseApp.configure(options: options)
         return .configured
+    }
+
+    /// Well-formed placeholders: Auth-backed members stay constructible.
+    static func unitTestOptions() -> FirebaseOptions {
+        let options = FirebaseOptions(
+            googleAppID: "1:000000000000:ios:0000000000000000",
+            gcmSenderID: "000000000000"
+        )
+        options.apiKey = "A" + String(repeating: "0", count: 38)
+        options.projectID = "demo-commitplus-tests"
+        return options
     }
 }

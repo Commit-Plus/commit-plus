@@ -84,6 +84,9 @@ struct AIProviderMenu: View {
         if descriptor.id == .appleIntelligence {
             return "\(descriptor.displayName) — On-device"
         }
+        if let cli = LocalCLIKind(providerID: descriptor.id) {
+            return "\(descriptor.displayName) — \(cli.menuStatus(for: controller.availability(for: descriptor.id)))"
+        }
         return "\(descriptor.displayName) — \(controller.model(for: descriptor) ?? "Default")"
     }
 

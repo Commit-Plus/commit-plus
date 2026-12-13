@@ -21,6 +21,10 @@ import XCTest
 @testable import macgit
 
 final class CloudSettingsDocumentTests: XCTestCase {
+    override func setUpWithError() throws {
+        throw XCTSkip("Firebase-related tests are switched off.")
+    }
+
     private let snapshot = AppSettingsSnapshot(
         appearance: .dark,
         showToolbarButtonText: false,

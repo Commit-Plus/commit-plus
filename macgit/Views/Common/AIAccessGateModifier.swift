@@ -61,11 +61,6 @@ struct AIAccessGateModifier: ViewModifier {
     }
 
     private func authorizeRequest() {
-        guard accountController.account != nil || accountController.hasLicenseAccess else {
-            showingLoginRequired = true
-            return
-        }
-
         switch featureAccessController.decision(
             for: feature,
             entitlement: accountController.featureEntitlement
