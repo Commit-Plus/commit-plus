@@ -100,12 +100,12 @@ struct CommitInfoView: View {
                 VStack(alignment: .leading, spacing: 6) {
                     if !commit.refs.isEmpty {
                         row("REFS") {
-                            ViewThatFits(in: .horizontal) {
+                            // Always a scroll view: ViewThatFits rebuilds its variants on every
+                            // measure, which kept the window laying out while lists scrolled.
+                            ScrollView(.horizontal, showsIndicators: false) {
                                 HStack(spacing: 4) { ForEach(commit.refs, id: \.self) { RefLabel(text: $0) } }
-                                ScrollView(.horizontal, showsIndicators: false) {
-                                    HStack(spacing: 4) { ForEach(commit.refs, id: \.self) { RefLabel(text: $0) } }
-                                }
                             }
+                            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
                         }
                     }
                     row("SHA") {

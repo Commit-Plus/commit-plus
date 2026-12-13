@@ -14,28 +14,17 @@ struct RepositoryStatisticsRangeCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    title
-                    period
-                    Spacer(minLength: 12)
-                    commits
-                    information
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    HStack(spacing: 12) {
-                        title
-                        Spacer(minLength: 8)
-                        commits
-                        information
-                    }
-                    period
-                }
+            RowOrLinesLayout(spacing: 16, lineSpacing: 12, rowTrailingFrom: 2,
+                             lines: [.init([0, 2, 3], trailingFrom: 1), .init([1])]) {
+                title
+                period
+                commits
+                information
             }
             if range == "Custom" {
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: 20) { fromDate; throughDate; Spacer(minLength: 0) }
-                    VStack(alignment: .leading, spacing: 10) { fromDate; throughDate }
+                RowOrLinesLayout(spacing: 20, lineSpacing: 10, lines: [.init([0]), .init([1])]) {
+                    fromDate
+                    throughDate
                 }
             }
             HStack(alignment: .center, spacing: 12) {

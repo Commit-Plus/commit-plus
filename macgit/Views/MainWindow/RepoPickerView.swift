@@ -416,16 +416,10 @@ struct RepoPickerView: View {
                 .font(.headline.scaled(by: textScale))
             sharedRepositoriesContent
             if selectedTab == .yours {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        folderManagementButtons
-                        Spacer(minLength: 12)
-                        folderScanStatus
-                    }
-                    VStack(alignment: .leading, spacing: 10) {
-                        folderManagementButtons
-                        HStack { Spacer(); folderScanStatus }
-                    }
+                RowOrLinesLayout(lineSpacing: 10, rowTrailingFrom: 1,
+                                 lines: [.init([0]), .init([1], trailingFrom: 0)]) {
+                    folderManagementButtons
+                    folderScanStatus
                 }
                 ForEach(catalog.snapshot.roots.filter { $0.error != nil }) { root in
                     Text("\(root.path): \(root.error ?? "")").font(.caption).foregroundStyle(.orange)
@@ -603,13 +597,8 @@ struct RepoPickerView: View {
                     .foregroundStyle(.blue)
             }
             .padding(.bottom, 8)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 6) {
-                    dashboardActionButtons
-                }
-                VStack(spacing: 6) {
-                    dashboardActionButtons
-                }
+            RowOrLinesLayout.stack(spacing: 6, count: 3, fillsWidth: true).callAsFunction {
+                dashboardActionButtons
             }
         }
         .controlSize(.large)
@@ -767,7 +756,7 @@ struct RepoPickerView: View {
                     }
                 }
             } label: {
-                Image(systemName: "arrow.up.arrow.down")
+                Image(systemName: "line.3.horizontal.decrease")
                     .frame(width: 28, height: 28)
             }
             .menuStyle(.borderlessButton)

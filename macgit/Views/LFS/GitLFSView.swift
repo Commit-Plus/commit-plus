@@ -542,16 +542,10 @@ struct GitLFSView: View {
                     .frame(maxHeight: 120)
             }
             Divider()
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    largeFileSearchControls
-                    Spacer(minLength: 16)
-                    trackingFileActions
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    largeFileSearchControls
-                    trackingFileActions.frame(maxWidth: .infinity, alignment: .trailing)
-                }
+            RowOrLinesLayout(spacing: 16, lineSpacing: 12, rowTrailingFrom: 1, trailingGap: 16,
+                             lines: [.init([0]), .init([1], trailingFrom: 0)]) {
+                largeFileSearchControls
+                trackingFileActions
             }
             if !controller.candidates.isEmpty {
                 ScrollView {

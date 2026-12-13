@@ -59,16 +59,10 @@ struct PullRequestDetailHeader: View {
                     .lineLimit(1)
             }
 
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 12) {
-                    branches
-                    Spacer(minLength: 12)
-                    actions
-                }
-                VStack(alignment: .leading, spacing: 12) {
-                    branches
-                    actions
-                }
+            RowOrLinesLayout(spacing: 12, lineSpacing: 12, rowTrailingFrom: 1,
+                             lines: [.init([0]), .init([1])]) {
+                branches
+                actions
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

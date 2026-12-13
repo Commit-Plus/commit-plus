@@ -38,19 +38,14 @@ struct BranchFilterBar: View {
     @State private var currentBranchName: String?
 
     var body: some View {
-        ViewThatFits(in: .horizontal) {
-            filterRow(includesComparison: showsComparison)
-            VStack(alignment: .leading, spacing: 0) {
-                filterRow(includesComparison: false)
-                if showsComparison {
-                    HStack {
-                        comparisonPicker
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.leading, 8)
-                    .frame(height: 28)
-                }
-            }
+        // A Layout rather than ViewThatFits: ViewThatFits builds a fresh copy of each
+        // arrangement whenever it measures, and the new search field it creates asks for
+        // another layout. That kept the whole window laying out on every frame while
+        // any list in it scrolled.
+        BranchFilterBarLayout {
+            filterControls
+            HistoryFilterSearchField(searchText: $searchText)
+            if showsComparison { comparisonPicker }
         }
         .padding(.trailing, 16)
         .background(.thinMaterial)
@@ -105,8 +100,8 @@ struct BranchFilterBar: View {
         onlyThisBranch && selectedFilter != .all
     }
 
-    private func filterRow(includesComparison: Bool) -> some View {
-        HStack(spacing: 10) {
+    private var filterControls: some View {
+        HStack(spacing: BranchFilterBarLayout.spacing) {
                 Button(action: toggleBranchList) {
                     HStack(spacing: 6) {
                         Text(selectedFilterTitle)
@@ -137,15 +132,7 @@ struct BranchFilterBar: View {
                     .fixedSize()
                     .disabled(selectedFilter == .all)
                     .help("Show commits in the selected branch that are not in the comparison base.")
-
-                if includesComparison { comparisonPicker }
-
-                Spacer(minLength: 12)
-
-                HistoryFilterSearchField(searchText: $searchText)
             }
-            .frame(height: 28)
-
     }
 
     private var comparisonPicker: some View {
@@ -486,5 +473,49 @@ struct ColumnResizer: View {
                     .frame(width: 1)
                     .frame(maxHeight: .infinity)
             )
+    }
+}
+
+/// The branch filter controls, the search field at the trailing edge and, when shown, the
+/// comparison picker after the controls. The picker moves to a second row when the first
+/// one is too narrow for it.
+private struct BranchFilterBarLayout: Layout {
+    static let spacing: CGFloat = 10
+    private let rowHeight: CGFloat = 28
+    /// The smallest gap left in front of the search field.
+    private let searchGap: CGFloat = 32
+    private let wrappedInset: CGFloat = 8
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? inlineWidth(subviews)
+        let rows: CGFloat = subviews.count > 2 && width < inlineWidth(subviews) ? 2 : 1
+        return CGSize(width: width, height: rowHeight * rows)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard subviews.count >= 2 else { return }
+        let controls = subviews[0].sizeThatFits(.unspecified)
+        let search = subviews[1].sizeThatFits(.unspecified)
+        let firstRow = bounds.minY + rowHeight / 2
+        subviews[0].place(at: CGPoint(x: bounds.minX, y: firstRow), anchor: .leading,
+                          proposal: ProposedViewSize(controls))
+        let searchX = max(bounds.maxX - search.width, bounds.minX + controls.width + searchGap)
+        subviews[1].place(at: CGPoint(x: searchX, y: firstRow), anchor: .leading,
+                          proposal: ProposedViewSize(search))
+        guard subviews.count > 2 else { return }
+        let picker = subviews[2].sizeThatFits(.unspecified)
+        let inline = bounds.width >= inlineWidth(subviews)
+        let origin = inline
+            ? CGPoint(x: bounds.minX + controls.width + Self.spacing, y: firstRow)
+            : CGPoint(x: bounds.minX + wrappedInset, y: firstRow + rowHeight)
+        subviews[2].place(at: origin, anchor: .leading, proposal: ProposedViewSize(picker))
+    }
+
+    /// The width that holds every control on one row.
+    private func inlineWidth(_ subviews: Subviews) -> CGFloat {
+        let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard widths.count >= 2 else { return widths.first ?? 0 }
+        let picker = widths.count > 2 ? Self.spacing + widths[2] : 0
+        return widths[0] + picker + searchGap + widths[1]
     }
 }

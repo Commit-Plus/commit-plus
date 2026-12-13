@@ -599,10 +599,7 @@ private struct JiraIssueDetailPanel: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { secondaryActions }
-                VStack(spacing: 8) { secondaryActions }
-            }
+            RowOrLinesLayout.stack(spacing: 8, count: 3, fillsWidth: true).callAsFunction { secondaryActions }
         }
         .controlSize(.large)
         .font(.body.scaled(by: textScale))

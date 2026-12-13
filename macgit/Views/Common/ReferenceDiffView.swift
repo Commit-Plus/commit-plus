@@ -67,16 +67,10 @@ struct ReferenceDiffView: View {
                 PathComparisonHeaderView(controller: controller)
             }
             if controller.isBranchComparison {
-                ViewThatFits(in: .horizontal) {
-                    HStack {
-                        branchPicker(targetSide: false)
-                        swapButton
-                        branchPicker(targetSide: true)
-                    }
-                    VStack(alignment: .leading) {
-                        branchPicker(targetSide: false)
-                        HStack { swapButton; branchPicker(targetSide: true) }
-                    }
+                RowOrLinesLayout(flexibleViews: [0, 2], lines: [.init([0]), .init([1, 2])]) {
+                    branchPicker(targetSide: false)
+                    swapButton
+                    branchPicker(targetSide: true)
                 }
                 Picker("Diff mode", selection: Binding(get: { controller.mode }, set: controller.setMode)) {
                     ForEach(ReferenceComparisonMode.allCases) { mode in
