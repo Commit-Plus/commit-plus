@@ -40,21 +40,14 @@ enum AppAppearance: String, CaseIterable, Codable, Identifiable, Sendable {
         }
     }
 
-    /// Applied app-wide so AppKit-hosted windows (pull request, comparison,
-    /// settings panels) follow the setting like the SwiftUI scenes do.
+    /// Applied app-wide through `NSApp.appearance`, so every window, SwiftUI or
+    /// AppKit, follows the setting. Avoid `.preferredColorScheme`: switching it
+    /// back to nil (System) leaves inactive windows stuck in the old appearance.
     var nsAppearance: NSAppearance? {
         switch self {
         case .system: nil
         case .light: NSAppearance(named: .aqua)
         case .dark: NSAppearance(named: .darkAqua)
-        }
-    }
-
-    var colorScheme: ColorScheme? {
-        switch self {
-        case .system: nil
-        case .light: .light
-        case .dark: .dark
         }
     }
 }

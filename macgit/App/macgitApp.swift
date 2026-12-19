@@ -294,7 +294,6 @@ struct macgitApp: App {
                 .environmentObject(customActionStore)
                 .environmentObject(gitFlowConfigurationSyncController)
                 .environmentObject(jiraConnectionController)
-                .preferredColorScheme(appState.appearance.colorScheme)
                 .onChange(of: appState.appearance, initial: true) { _, appearance in
                     NSApp.appearance = appearance.nsAppearance
                 }
@@ -716,7 +715,6 @@ struct macgitApp: App {
             )
             .environmentObject(featureAccessController)
             .environmentObject(jiraConnectionController)
-            .preferredColorScheme(appState.appearance.colorScheme)
             .onChange(of: appState.appearance, initial: true) { _, appearance in
                 NSApp.appearance = appearance.nsAppearance
             }
@@ -738,7 +736,6 @@ struct macgitApp: App {
 
         Window("Configure SSH Keys", id: "ssh-keys") {
             SSHKeysView()
-                .preferredColorScheme(appState.appearance.colorScheme)
                 .font(appState.textSize.font)
                 .environment(\.appTextScale, appState.textSize.scale)
         }
