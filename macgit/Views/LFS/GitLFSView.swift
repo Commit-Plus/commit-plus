@@ -11,6 +11,7 @@ struct GitLFSView: View {
     @State private var runtime = GitLFSRuntimeController.shared
     @State private var tab = "Files"
     @State private var search = ""
+    @State private var appliedSearch = ""
     @State private var isSearchExpanded = false
     @State private var contentWidth: CGFloat = 0
     @FocusState private var isSearchFocused: Bool
@@ -40,7 +41,7 @@ struct GitLFSView: View {
     }
 
     private var files: [GitLFSFile] {
-        (controller.snapshot?.files ?? []).filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
+        (controller.snapshot?.files ?? []).filter { appliedSearch.isEmpty || $0.name.localizedCaseInsensitiveContains(appliedSearch) }
             .filter { stateFilter == "All states" || $0.localState == stateFilter }
             .sorted(using: sortOrder)
     }
@@ -78,7 +79,9 @@ struct GitLFSView: View {
                     Text("Files").tag("Files")
                     Text("Tracking Rules").tag("Tracking Rules")
                 }.pickerStyle(.segmented).fixedSize()
-                if tab == "Files" { fileTable } else { rules(snapshot.rules) }
+                if tab == "Files" {
+                    fileTable.debouncedFilterText(search, into: $appliedSearch)
+                } else { rules(snapshot.rules) }
             } else {
                 ContentUnavailableView("Unable to Read Git LFS", systemImage: "exclamationmark.triangle", description: Text("Check the message above, then Refresh to try again."))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -391,7 +394,7 @@ struct GitLFSView: View {
         }
         .overlay {
             if files.isEmpty {
-                ContentUnavailableView("No LFS Files", systemImage: "externaldrive", description: Text(search.isEmpty && stateFilter == "All states" ? "Add a tracking rule, then stage matching files in File Status." : "Try another search or state filter."))
+                ContentUnavailableView("No LFS Files", systemImage: "externaldrive", description: Text(appliedSearch.isEmpty && stateFilter == "All states" ? "Add a tracking rule, then stage matching files in File Status." : "Try another search or state filter."))
             }
         }
         .clipShape(RoundedRectangle(cornerRadius: 10))

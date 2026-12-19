@@ -25,6 +25,7 @@ struct ReflogView: View {
     let onShowCommit: (String) -> Void
     let onCreateBranch: (ReflogEntry) -> Void
     @State private var model = ReflogViewModel()
+    @State private var searchText = ""
     @State private var needsRefresh = true
 
     var body: some View {
@@ -140,7 +141,8 @@ struct ReflogView: View {
                     Text("All References").tag(true)
                 }.frame(width: 210)
                 Spacer()
-                TextField("Search loaded events", text: $model.query).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                TextField("Search loaded events", text: $searchText).textFieldStyle(.roundedBorder).frame(maxWidth: 260)
+                    .debouncedFilterText(searchText, into: $model.query)
                 Button("Refresh", systemImage: "arrow.clockwise") { reload() }.disabled(model.isLoading)
             }
             Text("Local reference history, including checkout, reset and rebase. Entries can expire; create a branch to keep a recovered commit.")

@@ -4,6 +4,7 @@ import SwiftUI
 struct BranchComparisonFileSidebar: View {
     let controller: ReferenceComparisonController
     @State private var filter = ""
+    @State private var appliedFilter = ""
     @State private var tree: [Node] = []
     @State private var collapsedFolders: Set<String> = []
     @State private var visibleRows: [VisibleRow] = []
@@ -34,6 +35,7 @@ struct BranchComparisonFileSidebar: View {
                         .textFieldStyle(.plain)
                         .focused($isFilterFocused)
                         .onExitCommand { isFilterFocused = false }
+                        .debouncedFilterText(filter, into: $appliedFilter)
                     if !filter.isEmpty {
                         Button("Clear filter", systemImage: "xmark.circle.fill") { filter = "" }
                             .labelStyle(.iconOnly).buttonStyle(.plain).foregroundStyle(.secondary)
@@ -80,14 +82,14 @@ struct BranchComparisonFileSidebar: View {
             .scrollPosition($scrollPosition)
             .overlay {
                 if visibleRows.isEmpty {
-                    ContentUnavailableView.search(text: filter)
+                    ContentUnavailableView.search(text: appliedFilter)
                 }
             }
             Divider()
             HStack {
                 Text("\(controller.files.count) changed files")
                 Spacer()
-                if !filter.isEmpty { Text("\(filteredFileCount) shown") }
+                if !appliedFilter.isEmpty { Text("\(filteredFileCount) shown") }
             }
             .font(.caption).foregroundStyle(.secondary)
             .padding(12)
@@ -95,12 +97,12 @@ struct BranchComparisonFileSidebar: View {
         .background(.background.secondary)
         .onAppear(perform: rebuildTree)
         .onChange(of: controller.files) { rebuildTree(); scrollPosition.scrollTo(edge: .top) }
-        .onChange(of: filter) { rebuildTree(); scrollPosition.scrollTo(edge: .top) }
+        .onChange(of: appliedFilter) { rebuildTree(); scrollPosition.scrollTo(edge: .top) }
     }
 
     private var filteredFiles: [CommitFileChange] {
-        controller.files.filter { filter.isEmpty || $0.path.localizedStandardContains(filter)
-            || ($0.oldPath?.localizedStandardContains(filter) ?? false) }
+        controller.files.filter { appliedFilter.isEmpty || $0.path.localizedStandardContains(appliedFilter)
+            || ($0.oldPath?.localizedStandardContains(appliedFilter) ?? false) }
     }
 
     private func rebuildTree() {
@@ -112,7 +114,7 @@ struct BranchComparisonFileSidebar: View {
             return (1..<max(1, parts.count)).map { parts.prefix($0).joined(separator: "/") }
         })
         rebuildVisibleRows()
-        if controller.selectedFile == nil, filter.isEmpty,
+        if controller.selectedFile == nil, appliedFilter.isEmpty,
            let firstFile = firstFile(in: tree) {
             controller.selectFile(firstFile)
         }

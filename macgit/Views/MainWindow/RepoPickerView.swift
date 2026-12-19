@@ -90,6 +90,7 @@ struct RepoPickerView: View {
     @State private var errorMessage: String?
     @State private var showingError = false
     @State private var searchText = ""
+    @State private var appliedSearchText = ""
     @AppStorage("dev.thanhtran.macgit.repositoryPicker.sortOption") private var sortOption: RepoPickerSortOption = .lastOpened
     @State private var selectedFilterTypes: Set<RepoPickerFilterType> = []
     @AppStorage("dev.thanhtran.macgit.repositoryPicker.showBookmarkedOnly") private var showBookmarkedOnly = false
@@ -152,7 +153,7 @@ struct RepoPickerView: View {
         }
         let visible = Self.visibleRepositories(
             from: selectedTab == .recent ? store.repositories + bookmarkedLocalRepositories : scanned,
-            searchText: searchText,
+            searchText: appliedSearchText,
             sortOption: sortOption,
             selectedFilterTypes: selectedFilterTypes,
             repoIcons: resolvedIcons,
@@ -177,7 +178,7 @@ struct RepoPickerView: View {
     }
 
     private var visibleUnlinkedBookmarks: [RepositoryBookmark] {
-        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let query = appliedSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         return bookmarkController.bookmarks
             .filter { bookmarkController.localURL(for: $0) == nil }
             .filter { bookmark in
@@ -710,6 +711,7 @@ struct RepoPickerView: View {
             TextField("Filter repositories", text: $searchText)
                 .font(.body.scaled(by: textScale))
                 .textFieldStyle(.roundedBorder)
+                .debouncedFilterText(searchText, into: $appliedSearchText)
                 .disabled(selectedTab == .recent
                     ? store.repositories.isEmpty && bookmarkController.bookmarks.isEmpty
                     : yourRepositoriesStore.repositories.isEmpty)
