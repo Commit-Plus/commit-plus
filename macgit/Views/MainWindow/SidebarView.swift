@@ -396,9 +396,11 @@ struct SidebarView: View {
                     .menuStyle(.borderlessButton)
                     .disabled(isAccountMenuDisabled)
 
-                Button("Support Commit+") { HelpSheetPresentation.show(.support) }
+                Button { HelpSheetPresentation.show(.support) } label: {
+                    SupportCommitPlusLabel()
+                }
                     .buttonStyle(.borderless)
-                    .font(.caption)
+                    .font(.callout)
                     .lineLimit(1)
                     .sidebarPointingHandCursor()
 

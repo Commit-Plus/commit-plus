@@ -461,8 +461,22 @@ extension GitStatusService {
         }
     }
 
-    func remoteURL(remote: String, in repositoryURL: URL) async -> String {
-        let url = (try? await runGit(arguments: ["remote", "get-url", remote], in: repositoryURL))?
+    func remoteURL(
+        remote: String,
+        in repositoryURL: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) async -> String {
+        let url = (try? await runGit(arguments: ["remote", "get-url", remote], in: repositoryURL, environment: environment))?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return url
+    }
+
+    func remotePushURL(
+        remote: String,
+        in repositoryURL: URL,
+        environment: [String: String] = ProcessInfo.processInfo.environment
+    ) async -> String {
+        let url = (try? await runGit(arguments: ["remote", "get-url", "--push", remote], in: repositoryURL, environment: environment))?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         return url
     }

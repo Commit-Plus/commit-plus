@@ -237,3 +237,17 @@ private struct SupportOptionRow<Actions: View>: View {
         .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 12))
     }
 }
+
+/// "Support Commit+" with a red heart, for the sidebar footer and the Welcome screen.
+struct SupportCommitPlusLabel: View {
+    var body: some View {
+        Label {
+            Text("Support Commit+")
+                .fontWeight(.semibold)
+                .foregroundStyle(.primary)
+        } icon: {
+            Image(systemName: "heart.fill")
+                .foregroundStyle(.red)
+        }
+    }
+}

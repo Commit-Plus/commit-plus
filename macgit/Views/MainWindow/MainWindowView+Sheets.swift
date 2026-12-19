@@ -395,6 +395,19 @@ extension MainWindowView {
                     } catch { syncState.showError(error.localizedDescription) }
                 }
             },
+            onSetSSLVerificationException: { remoteURL, enabled in
+                try await GitStatusService.shared.setRepositorySSLVerificationException(
+                    remoteURL: remoteURL,
+                    enabled: enabled,
+                    in: repositoryURL
+                )
+                await syncState.refresh(repositoryURL: repositoryURL)
+                NotificationCenter.default.post(
+                    name: .repositoryDidChange,
+                    object: nil,
+                    userInfo: ["repositoryURL": repositoryURL]
+                )
+            },
             onOpenGitIgnore: openGitIgnoreFile,
             onOpenGitConfig: openGitConfigFile,
             onOpenRemoteURL: { remote in

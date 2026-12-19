@@ -72,6 +72,7 @@ struct RepositorySettingsSheetView: View {
     let onAuthorizeGitFlowAccess: @MainActor () async -> Bool
     let onCreateGitFlowDevelopBranch: @MainActor (GitFlowDevelopBranchRequest) async throws -> String
     let onSaveProviderAccountPreferences: ([String: String?]) -> Void
+    let onSetSSLVerificationException: @MainActor (String, Bool) async throws -> Void
     let onOpenGitIgnore: () -> Void
     let onOpenGitConfig: () -> Void
     let onOpenRemoteURL: (String) -> Void
@@ -81,6 +82,7 @@ struct RepositorySettingsSheetView: View {
     @State private var remotes: [String] = []
     @State private var branches: [String] = []
     @State private var remoteURLs: [String: String] = [:]
+    @State private var remotePushURLs: [String: String] = [:]
     @State private var selectedRemoteName: String = ""
     @State private var showingRemoteEditSheet = false
     @State private var remoteEditMode: RemoteEditMode = .add
@@ -89,6 +91,12 @@ struct RepositorySettingsSheetView: View {
     @State private var showingCreateDevelopBranchSheet = false
     @State private var isGitFlowTabAuthorized = false
     @State private var isAuthorizingGitFlowTab = false
+    @State private var sslVerificationOverview: RemoteSSLVerificationOverview?
+    @State private var loadedSSLTaskID: String?
+    @State private var showingSSLVerificationWarning = false
+    @State private var pendingSSLDisableEndpoint: RemoteSSLVerificationEndpoint?
+    @State private var isUpdatingSSLVerification = false
+    @State private var sslVerificationError: String?
 
     var body: some View {
         VStack(spacing: 0) {
@@ -144,6 +152,24 @@ struct RepositorySettingsSheetView: View {
         .onChange(of: selectedTab) { oldTab, newTab in
             guard newTab == .gitFlow else { return }
             authorizeGitFlowTab(fallback: oldTab)
+        }
+        .task(id: sslRefreshTaskID) {
+            await refreshSSLVerificationState(for: sslRefreshTaskID)
+        }
+        .alert(
+            "Disable Certificate Verification?",
+            isPresented: $showingSSLVerificationWarning,
+            presenting: pendingSSLDisableEndpoint
+        ) { endpoint in
+            Button("Disable Verification", role: .destructive) {
+                pendingSSLDisableEndpoint = nil
+                Task { await updateSSLVerificationException(remoteURL: endpoint.remoteURL, enabled: true) }
+            }
+            Button("Cancel", role: .cancel) {
+                pendingSSLDisableEndpoint = nil
+            }
+        } message: { endpoint in
+            Text("This disables TLS certificate verification for \(endpoint.state.origin.origin) in this repository. An attacker could intercept Git traffic or impersonate the server (man-in-the-middle risk). Only continue if you trust this network and server.")
         }
         .replacingSheet(isPresented: $showingRemoteEditSheet) {
             RemoteEditSheetView(
@@ -412,6 +438,8 @@ struct RepositorySettingsSheetView: View {
             userInformationSection
             providerAccountSection
 
+            sslVerificationSection
+
             Section {
             } footer: {
                 SettingsActionRow {
@@ -422,6 +450,159 @@ struct RepositorySettingsSheetView: View {
                 .foregroundStyle(.primary)
                 .buttonStyle(.bordered)
             }
+        }
+    }
+
+    private var sslRefreshTaskID: String {
+        let fetchURL = remoteURLs[selectedRemoteName] ?? ""
+        let pushURL = remotePushURLs[selectedRemoteName] ?? ""
+        return "\(selectedRemoteName)|\(fetchURL)|\(pushURL)"
+    }
+
+    @ViewBuilder
+    private var sslVerificationSection: some View {
+        Section("HTTPS Certificate Verification") {
+            Picker("Remote", selection: $selectedRemoteName) {
+                ForEach(remotes, id: \.self) { remote in
+                    Text(remote).tag(remote)
+                }
+            }
+            .disabled(remotes.isEmpty || isUpdatingSSLVerification)
+
+            if remotes.isEmpty || remoteURLs[selectedRemoteName] == nil {
+                Text("Add a remote to manage certificate verification.")
+                    .foregroundStyle(.secondary)
+            } else if loadedSSLTaskID == sslRefreshTaskID, let overview = sslVerificationOverview {
+                if overview.endpoints.isEmpty {
+                    Text("Only HTTPS remotes can use this setting. SSH and other remote types are not eligible.")
+                        .foregroundStyle(.secondary)
+                } else {
+                    if overview.hasNonHTTPSFetchURL {
+                        Text("The fetch URL uses a non-HTTPS scheme and is not eligible. The HTTPS push origin can be configured below.")
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(overview.endpoints) { endpoint in
+                        sslEndpointBlock(endpoint)
+                    }
+                    if overview.hasNonHTTPSPushURL {
+                        Text("The push URL uses a non-HTTPS scheme and is not affected by this setting.")
+                            .foregroundStyle(.secondary)
+                    }
+                }
+            } else if sslVerificationError == nil {
+                Text("Loading certificate verification settings…")
+                    .foregroundStyle(.secondary)
+            }
+
+            if let sslVerificationError {
+                Text(sslVerificationError)
+                    .foregroundStyle(.red)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func sslEndpointBlock(_ endpoint: RemoteSSLVerificationEndpoint) -> some View {
+        let state = endpoint.state
+        LabeledContent(endpoint.role.originLabel) {
+            Text(state.origin.origin)
+                .textSelection(.enabled)
+                .foregroundStyle(.secondary)
+        }
+        if state.isExceptionEnabled {
+            if state.isVerificationEffectivelyEnabled {
+                Text("A repository exception is set for this origin, but Git still enables verification due to a more-specific rule shown below.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Certificate verification is disabled for this origin in this repository.")
+                    .foregroundStyle(.orange)
+            }
+            Button("Restore verification") {
+                Task { await updateSSLVerificationException(remoteURL: endpoint.remoteURL, enabled: false) }
+            }
+            .disabled(isUpdatingSSLVerification)
+        } else {
+            if !state.isVerificationEffectivelyEnabled {
+                Text("No repository exception is set for this origin, but Git currently disables verification via another setting shown below.")
+                    .foregroundStyle(.orange)
+            } else if !state.inheritedEntries.isEmpty || !state.otherLocalEntries.isEmpty {
+                Text("Certificate verification is enabled. Git applies the matching settings shown below.")
+                    .foregroundStyle(.secondary)
+            } else {
+                Text("Certificate verification is enabled (default).")
+                    .foregroundStyle(.secondary)
+            }
+            Button("Disable verification for this host…") {
+                pendingSSLDisableEndpoint = endpoint
+                showingSSLVerificationWarning = true
+            }
+            .disabled(isUpdatingSSLVerification)
+        }
+        if !state.otherLocalEntries.isEmpty {
+            sslEntriesList(
+                title: "Other matching repository & worktree settings",
+                entries: state.otherLocalEntries
+            )
+        }
+        if !state.inheritedEntries.isEmpty {
+            sslEntriesList(
+                title: "Inherited SSL verification settings",
+                entries: state.inheritedEntries
+            )
+        }
+    }
+
+    private func sslEntriesList(title: String, entries: [GitSSLVerificationEntry]) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.subheadline.weight(.medium))
+            ForEach(entries) { entry in
+                Text("\(entry.scopeDisplayName) · \(entry.origin) · \(entry.key) = \(entry.displayValue)")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    private func refreshSSLVerificationState(for taskID: String) async {
+        guard let fetchURL = remoteURLs[selectedRemoteName] else {
+            sslVerificationOverview = nil
+            loadedSSLTaskID = taskID
+            sslVerificationError = nil
+            return
+        }
+        let pushURL = remotePushURLs[selectedRemoteName] ?? ""
+        sslVerificationError = nil
+        do {
+            let overview = try await GitStatusService.shared.repositorySSLVerificationOverview(
+                fetchURL: fetchURL,
+                pushURL: pushURL,
+                in: repositoryURL
+            )
+            guard !Task.isCancelled, sslRefreshTaskID == taskID else { return }
+            sslVerificationOverview = overview
+            loadedSSLTaskID = taskID
+            sslVerificationError = nil
+        } catch {
+            guard !Task.isCancelled, sslRefreshTaskID == taskID else { return }
+            sslVerificationOverview = nil
+            loadedSSLTaskID = nil
+            sslVerificationError = error.localizedDescription
+        }
+    }
+
+    private func updateSSLVerificationException(remoteURL: String, enabled: Bool) async {
+        guard !isUpdatingSSLVerification else { return }
+        isUpdatingSSLVerification = true
+        defer { isUpdatingSSLVerification = false }
+        let currentTaskID = sslRefreshTaskID
+        do {
+            try await onSetSSLVerificationException(remoteURL, enabled)
+            sslVerificationError = nil
+            await refreshSSLVerificationState(for: currentTaskID)
+        } catch {
+            sslVerificationError = error.localizedDescription
         }
     }
 
@@ -660,10 +841,10 @@ struct RepositorySettingsSheetView: View {
 
         // Load remote URLs
         var urls: [String: String] = [:]
+        var pushURLs: [String: String] = [:]
         for remote in loadedRemotesValue {
-            if let url = try? await GitStatusService.shared.remoteURL(remote: remote, in: repositoryURL) {
-                urls[remote] = url
-            }
+            urls[remote] = await GitStatusService.shared.remoteURL(remote: remote, in: repositoryURL)
+            pushURLs[remote] = await GitStatusService.shared.remotePushURL(remote: remote, in: repositoryURL)
         }
 
         let localUser = await GitStatusService.shared.gitUserConfiguration(in: repositoryURL, scope: .local)
@@ -677,6 +858,7 @@ struct RepositorySettingsSheetView: View {
             remotes = loadedRemotesValue
             branches = loadedBranchesValue
             remoteURLs = urls
+            remotePushURLs = pushURLs
             selectedRemoteName = loadedRemotesValue.first ?? ""
             draft = RepositorySettingsDraft(
                 settings: settings,

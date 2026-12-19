@@ -41,7 +41,9 @@ struct WelcomeDashboardContent: View {
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
-                        Button("Support Commit+", systemImage: "heart") { HelpSheetPresentation.show(.support) }
+                        Button { HelpSheetPresentation.show(.support) } label: {
+                            SupportCommitPlusLabel()
+                        }
                         Button("Refresh", systemImage: "arrow.clockwise", action: onRefresh)
                             .labelStyle(.iconOnly)
                             .disabled(model.isLoading)
