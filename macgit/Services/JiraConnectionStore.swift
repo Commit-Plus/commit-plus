@@ -19,15 +19,11 @@ final class KeychainJiraTokenStore: JiraTokenStoring {
         if let cached = Self.cacheLock.withLock({ Self.tokenCache[connection.id] }) {
             return cached
         }
-        var query = baseQuery(for: connection)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw GitProviderTokenVaultError(status: status) }
-        guard let data = item as? Data, let token = String(data: data, encoding: .utf8) else {
+        let item: Data?
+        do { item = try AppKeychain.read(service: service, account: connection.id) }
+        catch { throw GitProviderTokenVaultError(status: error.status) }
+        guard let data = item else { return nil }
+        guard let token = String(data: data, encoding: .utf8) else {
             throw GitProviderTokenVaultError(status: errSecDecode)
         }
         Self.cacheLock.withLock { Self.tokenCache[connection.id] = token }
@@ -35,36 +31,15 @@ final class KeychainJiraTokenStore: JiraTokenStoring {
     }
 
     func saveToken(_ token: String, for connection: JiraConnection) throws {
-        let data = Data(token.utf8)
-        var item = baseQuery(for: connection)
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        var status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            status = SecItemUpdate(
-                baseQuery(for: connection) as CFDictionary,
-                [kSecValueData as String: data] as CFDictionary
-            )
-        }
-        guard status == errSecSuccess else { throw GitProviderTokenVaultError(status: status) }
+        do { try AppKeychain.save(Data(token.utf8), service: service, account: connection.id) }
+        catch { throw GitProviderTokenVaultError(status: error.status) }
         Self.cacheLock.withLock { Self.tokenCache[connection.id] = token }
     }
 
     func deleteToken(for connection: JiraConnection) throws {
-        let status = SecItemDelete(baseQuery(for: connection) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw GitProviderTokenVaultError(status: status)
-        }
+        do { try AppKeychain.delete(service: service, account: connection.id) }
+        catch { throw GitProviderTokenVaultError(status: error.status) }
         Self.cacheLock.withLock { _ = Self.tokenCache.removeValue(forKey: connection.id) }
-    }
-
-    private func baseQuery(for connection: JiraConnection) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: connection.id,
-        ]
     }
 }
 

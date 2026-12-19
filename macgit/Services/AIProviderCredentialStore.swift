@@ -47,21 +47,14 @@ final class KeychainAIProviderCredentialStore: AIProviderCredentialStore, @unche
             return nil
         }
 
-        var query = baseQuery(for: providerID)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound {
+        let item: Data?
+        do { item = try AppKeychain.read(service: service, account: providerID.rawValue) }
+        catch { throw AIProviderCredentialStoreError(status: error.status) }
+        guard let data = item else {
             cacheMissingAPIKey(for: providerID)
             return nil
         }
-        guard status == errSecSuccess else {
-            throw AIProviderCredentialStoreError(status: status)
-        }
-        guard let data = item as? Data,
-              let apiKey = String(data: data, encoding: .utf8),
+        guard let apiKey = String(data: data, encoding: .utf8),
               !apiKey.isEmpty else {
             throw AIProviderCredentialStoreError(status: errSecDecode)
         }
@@ -70,43 +63,15 @@ final class KeychainAIProviderCredentialStore: AIProviderCredentialStore, @unche
     }
 
     func saveAPIKey(_ apiKey: String, for providerID: AIProviderID) throws {
-        let data = Data(apiKey.utf8)
-        var item = baseQuery(for: providerID)
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        let status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            let updateStatus = SecItemUpdate(
-                baseQuery(for: providerID) as CFDictionary,
-                [kSecValueData as String: data] as CFDictionary
-            )
-            guard updateStatus == errSecSuccess else {
-                throw AIProviderCredentialStoreError(status: updateStatus)
-            }
-            cacheAPIKey(apiKey, for: providerID)
-            return
-        }
-        guard status == errSecSuccess else {
-            throw AIProviderCredentialStoreError(status: status)
-        }
+        do { try AppKeychain.save(Data(apiKey.utf8), service: service, account: providerID.rawValue) }
+        catch { throw AIProviderCredentialStoreError(status: error.status) }
         cacheAPIKey(apiKey, for: providerID)
     }
 
     func deleteAPIKey(for providerID: AIProviderID) throws {
-        let status = SecItemDelete(baseQuery(for: providerID) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw AIProviderCredentialStoreError(status: status)
-        }
+        do { try AppKeychain.delete(service: service, account: providerID.rawValue) }
+        catch { throw AIProviderCredentialStoreError(status: error.status) }
         cacheMissingAPIKey(for: providerID)
-    }
-
-    private func baseQuery(for providerID: AIProviderID) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: providerID.rawValue,
-        ]
     }
 
     private func cachedAPIKey(for providerID: AIProviderID) -> String? {

@@ -104,21 +104,12 @@ final class KeychainGitProviderTokenVault: GitProviderTokenVault {
             return nil
         }
 
-        var query = baseQuery(for: account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound {
+        let data: Data?
+        do { data = try AppKeychain.read(service: service, account: cacheKey) }
+        catch { throw GitProviderTokenVaultError(status: error.status) }
+        guard let data else {
             cacheMissingToken(for: cacheKey)
             return nil
-        }
-        guard status == errSecSuccess else {
-            throw GitProviderTokenVaultError(status: status)
-        }
-        guard let data = item as? Data else {
-            throw GitProviderTokenVaultError(status: errSecDecode)
         }
         let token = try decoder.decode(GitProviderToken.self, from: data)
         cacheToken(token, for: cacheKey)
@@ -127,43 +118,15 @@ final class KeychainGitProviderTokenVault: GitProviderTokenVault {
 
     func saveToken(_ token: GitProviderToken, for account: GitProviderAccount) throws {
         let data = try encoder.encode(token)
-        var item = baseQuery(for: account)
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        let status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            let updates = [kSecValueData as String: data]
-            let updateStatus = SecItemUpdate(
-                baseQuery(for: account) as CFDictionary,
-                updates as CFDictionary
-            )
-            guard updateStatus == errSecSuccess else {
-                throw GitProviderTokenVaultError(status: updateStatus)
-            }
-            cacheToken(token, for: GitProviderTokenVaultKey.key(for: account))
-            return
-        }
-        guard status == errSecSuccess else {
-            throw GitProviderTokenVaultError(status: status)
-        }
+        do { try AppKeychain.save(data, service: service, account: GitProviderTokenVaultKey.key(for: account)) }
+        catch { throw GitProviderTokenVaultError(status: error.status) }
         cacheToken(token, for: GitProviderTokenVaultKey.key(for: account))
     }
 
     func deleteToken(for account: GitProviderAccount) throws {
-        let status = SecItemDelete(baseQuery(for: account) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw GitProviderTokenVaultError(status: status)
-        }
+        do { try AppKeychain.delete(service: service, account: GitProviderTokenVaultKey.key(for: account)) }
+        catch { throw GitProviderTokenVaultError(status: error.status) }
         cacheMissingToken(for: GitProviderTokenVaultKey.key(for: account))
-    }
-
-    private func baseQuery(for account: GitProviderAccount) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: GitProviderTokenVaultKey.key(for: account),
-        ]
     }
 
     private func cachedToken(for key: String) -> GitProviderToken? {

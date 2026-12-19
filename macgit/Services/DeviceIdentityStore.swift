@@ -55,20 +55,15 @@ final class KeychainDeviceIdentifierStore: DeviceIdentifierStoring {
             return nil
         }
 
-        var query = baseQuery
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound {
+        let item: Data?
+        do { item = try AppKeychain.read(service: service, account: account) }
+        catch { throw keychainError(error.status) }
+        guard let data = item else {
             cacheMissingIdentifier()
             return nil
         }
-        guard status == errSecSuccess,
-              let data = item as? Data,
-              let identifier = String(data: data, encoding: .utf8) else {
-            throw keychainError(status == errSecSuccess ? errSecDecode : status)
+        guard let identifier = String(data: data, encoding: .utf8) else {
+            throw keychainError(errSecDecode)
         }
         cacheIdentifier(identifier)
         return identifier
@@ -78,30 +73,9 @@ final class KeychainDeviceIdentifierStore: DeviceIdentifierStoring {
         guard let data = identifier.data(using: .utf8) else {
             throw DeviceIdentityError(message: "Commit+ could not encode this Mac's device identifier.")
         }
-        var item = baseQuery
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-
-        let status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            let updateStatus = SecItemUpdate(
-                baseQuery as CFDictionary,
-                [kSecValueData as String: data] as CFDictionary
-            )
-            guard updateStatus == errSecSuccess else { throw keychainError(updateStatus) }
-            cacheIdentifier(identifier)
-            return
-        }
-        guard status == errSecSuccess else { throw keychainError(status) }
+        do { try AppKeychain.save(data, service: service, account: account) }
+        catch { throw keychainError(error.status) }
         cacheIdentifier(identifier)
-    }
-
-    private var baseQuery: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
     }
 
     private func keychainError(_ status: OSStatus) -> DeviceIdentityError {

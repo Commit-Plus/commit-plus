@@ -14,39 +14,20 @@ struct KeychainLicenseStore: LicenseStoring {
     let account: String
     var service = "com.commitplus.macgit.license"
 
-    private var query: [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-    }
-
     func load() -> StoredLicense? {
-        var lookup = query
-        lookup[kSecReturnData as String] = true
-        lookup[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        guard SecItemCopyMatching(lookup as CFDictionary, &item) == errSecSuccess,
-              let data = item as? Data else { return nil }
+        guard let data = try? AppKeychain.read(service: service, account: account) else { return nil }
         return try? JSONDecoder().decode(StoredLicense.self, from: data)
     }
 
     func save(_ license: StoredLicense) throws {
         let data = try JSONEncoder().encode(license)
-        var item = query
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        var status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: data] as CFDictionary)
-        }
-        guard status == errSecSuccess else { throw LicenseError.storage }
+        do { try AppKeychain.save(data, service: service, account: account) }
+        catch { throw LicenseError.storage }
     }
 
     func delete() throws {
-        let status = SecItemDelete(query as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else { throw LicenseError.storage }
+        do { try AppKeychain.delete(service: service, account: account) }
+        catch { throw LicenseError.storage }
     }
 }
 

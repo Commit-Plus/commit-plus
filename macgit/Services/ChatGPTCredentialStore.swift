@@ -55,10 +55,8 @@ struct KeychainChatGPTCredentialStore: ChatGPTCredentialStoring {
     }
 
     func deleteTokens() throws {
-        let status = SecItemDelete(query(account: tokensAccount) as CFDictionary)
-        guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw AIProviderCredentialStoreError(status: status)
-        }
+        do { try AppKeychain.delete(service: service, account: tokensAccount) }
+        catch { throw AIProviderCredentialStoreError(status: error.status) }
     }
 
     func loadRegistration() throws -> ChatGPTRegistration? {
@@ -69,40 +67,17 @@ struct KeychainChatGPTCredentialStore: ChatGPTCredentialStoring {
         try save(registration, account: registrationAccount)
     }
 
-    private func query(account: String) -> [String: Any] {
-        [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: service,
-            kSecAttrAccount as String: account,
-        ]
-    }
-
     private func load<Value: Decodable>(_ type: Value.Type, account: String) throws -> Value? {
-        var query = query(account: account)
-        query[kSecReturnData as String] = true
-        query[kSecMatchLimit as String] = kSecMatchLimitOne
-        var item: CFTypeRef?
-        let status = SecItemCopyMatching(query as CFDictionary, &item)
-        if status == errSecItemNotFound { return nil }
-        guard status == errSecSuccess else { throw AIProviderCredentialStoreError(status: status) }
-        guard let data = item as? Data else { throw AIProviderCredentialStoreError(status: errSecDecode) }
+        let item: Data?
+        do { item = try AppKeychain.read(service: service, account: account) }
+        catch { throw AIProviderCredentialStoreError(status: error.status) }
+        guard let data = item else { return nil }
         return try JSONDecoder().decode(Value.self, from: data)
     }
 
     private func save<Value: Encodable>(_ value: Value, account: String) throws {
         let data = try JSONEncoder().encode(value)
-        var item = query(account: account)
-        item[kSecValueData as String] = data
-        item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        let status = SecItemAdd(item as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            let updateStatus = SecItemUpdate(
-                query(account: account) as CFDictionary,
-                [kSecValueData as String: data] as CFDictionary
-            )
-            guard updateStatus == errSecSuccess else { throw AIProviderCredentialStoreError(status: updateStatus) }
-            return
-        }
-        guard status == errSecSuccess else { throw AIProviderCredentialStoreError(status: status) }
+        do { try AppKeychain.save(data, service: service, account: account) }
+        catch { throw AIProviderCredentialStoreError(status: error.status) }
     }
 }
