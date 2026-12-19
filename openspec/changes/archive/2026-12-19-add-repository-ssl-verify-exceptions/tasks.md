@@ -17,4 +17,4 @@
 
 ## 4. Manual UI review
 
-- [ ] 4.1 Launch the app and review the Advanced settings section at relevant window sizes; verify confirmation and restore interactions.
+- [x] 4.1 Launch the app and review the Advanced settings section at relevant window sizes; verify confirmation and restore interactions.
