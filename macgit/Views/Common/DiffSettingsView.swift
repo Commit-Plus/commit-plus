@@ -25,17 +25,14 @@ struct DiffSettingsView: View {
             }
 
             Section {
-                LabeledContent("Font") {
-                    Picker("Font", selection: $draft.fontName) {
-                        ForEach(fontNames, id: \.self) { fontName in
-                            Text(displayName(for: fontName))
-                                .font(.custom(fontName, size: 13))
-                                .tag(fontName)
-                        }
+                Picker("Font", selection: $draft.fontName) {
+                    ForEach(fontNames, id: \.self) { fontName in
+                        Text(displayName(for: fontName))
+                            .font(.custom(fontName, size: 13))
+                            .tag(fontName)
                     }
-                    .labelsHidden()
-                    .frame(width: 280)
                 }
+                .pickerStyle(.menu)
 
                 LabeledContent("Size") {
                     HStack {
