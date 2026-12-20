@@ -31,6 +31,24 @@ final class FeatureAccessPolicyTests: XCTestCase {
         }
     }
 
+    func testCheckpointsAreFreeInEveryRepository() {
+        let resolver = FeatureAccessResolver(policy: .bundled)
+        for visibility in [RepositoryVisibility.local, .public, .private, .unknown] {
+            XCTAssertEqual(
+                resolver.decision(for: .checkpoints, entitlement: .free, repositoryVisibility: visibility),
+                .allowed, "\(visibility)"
+            )
+        }
+    }
+
+    func testLongerCheckpointHistoryIsPro() {
+        let resolver = FeatureAccessResolver(policy: .bundled)
+        XCTAssertEqual(
+            resolver.decision(for: .extendedCheckpointRetention, entitlement: .free), .denied(.requiresPro)
+        )
+        XCTAssertEqual(resolver.decision(for: .extendedCheckpointRetention, entitlement: .lifetimeLicense), .allowed)
+    }
+
     func testBundledPolicyMatchesReleasePlanMatrix() {
         let resolver = FeatureAccessResolver(policy: .bundled)
 

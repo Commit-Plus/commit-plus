@@ -178,7 +178,8 @@ final class RepositoryCheckpointController: ObservableObject {
         var maxBurstInterval: TimeInterval = 60.0
         var minAutoInterval: TimeInterval = 30.0
         var retryInterval: TimeInterval = 15.0
-        var retentionPolicy: WorkingTreeCheckpointRetentionPolicy = .default
+        /// Used until a window provides the account's plan through `retentionPolicyProvider`.
+        var retentionPolicy: WorkingTreeCheckpointRetentionPolicy = .pro
     }
 
     typealias DelayScheduler = @MainActor (_ delay: TimeInterval, _ action: @escaping @MainActor () async -> Void) -> Task<Void, Never>
@@ -194,6 +195,13 @@ final class RepositoryCheckpointController: ObservableObject {
     @Published private(set) var lastAutomaticFailureAt: Date?
     @Published private(set) var repositoryAutomaticOverride: Bool?
     @Published private(set) var globalAutomaticEnabled: Bool
+
+    /// Supplies the retention policy for the signed-in account's plan, read at each prune.
+    var retentionPolicyProvider: (@MainActor () -> WorkingTreeCheckpointRetentionPolicy)?
+
+    private var retentionPolicy: WorkingTreeCheckpointRetentionPolicy {
+        retentionPolicyProvider?() ?? configuration.retentionPolicy
+    }
 
     var isAutomaticCaptureEffectivelyEnabled: Bool {
         repositoryAutomaticOverride ?? globalAutomaticEnabled
@@ -368,7 +376,7 @@ final class RepositoryCheckpointController: ObservableObject {
         } else {
             _ = try? await service.pruneCheckpoints(
                 in: repositoryURL,
-                policy: configuration.retentionPolicy,
+                policy: retentionPolicy,
                 now: now()
             )
             await refreshCheckpoints()
@@ -503,7 +511,7 @@ final class RepositoryCheckpointController: ObservableObject {
                 lastAutomaticCaptureAt = captureTime
                 _ = try? await service.pruneCheckpoints(
                     in: repositoryURL,
-                    policy: configuration.retentionPolicy,
+                    policy: retentionPolicy,
                     now: now()
                 )
                 await refreshCheckpoints()
@@ -511,7 +519,7 @@ final class RepositoryCheckpointController: ObservableObject {
                 // Still prune stale checkpoints on startup even when baseline was deduplicated.
                 _ = try? await service.pruneCheckpoints(
                     in: repositoryURL,
-                    policy: configuration.retentionPolicy,
+                    policy: retentionPolicy,
                     now: now()
                 )
                 await refreshCheckpoints()

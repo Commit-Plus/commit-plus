@@ -15,6 +15,8 @@ enum PlanFeature: String, CaseIterable, Hashable {
     case branchMergeDetection
     case jiraIssues
     case hostedIssues
+    case checkpoints
+    case extendedCheckpointRetention
 }
 
 /// What one plan gets for one feature.
@@ -58,6 +60,12 @@ struct FeatureAccessPolicy: Equatable {
         .multipleProviderAccounts: FeaturePlans(free: .no,                         pro: .yes),
         .branchMergeDetection:     FeaturePlans(free: .no,                         pro: .yes),
         .jiraIssues:               FeaturePlans(free: .no,                         pro: .yes),
+
+        // A safety net for agent edits, so every plan gets it in every repository. Pro extras get
+        // their own entries; never gate restoring checkpoints that already exist.
+        .checkpoints:              FeaturePlans(free: .yes,                        pro: .yes),
+        // Free keeps automatic checkpoints for 6 hours, Pro for 3 days (WorkingTreeCheckpointRetentionPolicy).
+        .extendedCheckpointRetention: FeaturePlans(free: .no,                      pro: .yes),
     ])
 }
 

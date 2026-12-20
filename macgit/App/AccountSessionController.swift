@@ -89,6 +89,20 @@ final class AccountSessionController: ObservableObject {
         return hasLicenseAccess ? .lifetimeLicense : entitlement
     }
 
+    /// True once `featureEntitlement` reflects the real plan: a Pro entitlement or license, a
+    /// signed-out session, or a resolved account entitlement. False while the account loads.
+    var isFeaturePlanKnown: Bool {
+        if featureEntitlement.hasProAccess { return true }
+        switch state {
+        case .guest, .failed:
+            return true
+        case .loading:
+            return false
+        case .authenticated:
+            return isEntitlementResolved
+        }
+    }
+
     var welcomeState: AccountWelcomeState? {
         welcome?.state
     }

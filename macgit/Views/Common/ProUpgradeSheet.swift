@@ -175,7 +175,8 @@ struct ProUpgradeSheet: View {
         case .pullRequests, .gitFlow, .gitLFS, .hostedIssues:
             "Upgrade to Commit+ Pro to use \(feature.displayName) in private repositories, plus advanced workflows across your Macs."
         case .aiCommitMessage, .repositoryChat, .repositoryAIActions, .aiConflictResolution, .aiBringYourOwnKey,
-             .multipleProviderAccounts, .branchMergeDetection, .jiraIssues:
+             .multipleProviderAccounts, .branchMergeDetection, .jiraIssues, .checkpoints,
+             .extendedCheckpointRetention:
             "Upgrade to Commit+ Pro to use \(feature.displayName), plus advanced workflows across your Macs."
         case .privateRepositories:
             "Upgrade to Commit+ Pro for advanced workflows in private repositories across your Macs."

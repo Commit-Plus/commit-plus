@@ -955,6 +955,15 @@ struct MainWindowView: View {
             }
             windowContext.attachUndoManager(undoManager, syncState: syncState, for: repositoryURL)
             let retainedCheckpointController = RepositoryCheckpointControllerRegistry.shared.retainController(for: repositoryURL)
+            retainedCheckpointController.retentionPolicyProvider = { [featureAccessController, accountController] in
+                WorkingTreeCheckpointRetentionPolicy.forPlan(
+                    extendedRetention: featureAccessController.decision(
+                        for: .extendedCheckpointRetention,
+                        entitlement: accountController.featureEntitlement
+                    ),
+                    isPlanKnown: accountController.isFeaturePlanKnown
+                )
+            }
             checkpointController = retainedCheckpointController
             windowContext.checkpointController = retainedCheckpointController
             operationProgress.waitBeforeBackgroundOperation = { [weak syncState] in
@@ -1937,7 +1946,7 @@ struct MainWindowView: View {
             }
         case .privateRepositories, .gitLFS, .aiCommitMessage, .repositoryChat, .repositoryAIActions,
              .aiConflictResolution, .aiBringYourOwnKey, .multipleProviderAccounts, .branchMergeDetection,
-             .jiraIssues:
+             .jiraIssues, .checkpoints, .extendedCheckpointRetention:
             break
         }
     }

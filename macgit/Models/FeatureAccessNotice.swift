@@ -107,6 +107,10 @@ extension PlanFeature {
             "Jira Issues"
         case .hostedIssues:
             "Issue tracking"
+        case .checkpoints:
+            "Checkpoints"
+        case .extendedCheckpointRetention:
+            "3-day checkpoint history"
         }
     }
 }

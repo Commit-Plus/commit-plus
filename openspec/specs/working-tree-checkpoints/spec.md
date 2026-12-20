@@ -153,6 +153,17 @@ The application SHALL automatically prune automatic and before-restore checkpoin
 - **WHEN** the user deletes a checkpoint from the timeline after confirming
 - **THEN** it no longer appears in the timeline
 
+### Requirement: Retention depends on the plan
+The application SHALL keep automatic checkpoints for 6 hours and at most 200 per worktree on Free, and for 3 days and at most 1,000 per worktree on Pro. While the plan is not yet known, it SHALL apply the Pro retention.
+
+#### Scenario: Free plan retention
+- **WHEN** an automatic checkpoint on a Free plan is older than 6 hours
+- **THEN** it is pruned at the next automatic capture, while manual checkpoints are kept
+
+#### Scenario: Plan still loading
+- **WHEN** the app prunes checkpoints before a Pro account's plan has loaded
+- **THEN** it keeps automatic checkpoints up to 3 days old
+
 ### Requirement: Checkpoint failures do not block the user
 The application SHALL treat a failed automatic checkpoint as non-fatal: it SHALL not interrupt the user with a modal, SHALL record the failure where the user can see it, and SHALL keep working normally.
 

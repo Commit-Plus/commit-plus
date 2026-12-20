@@ -92,6 +92,7 @@ private final class FakeCheckpointService: WorkingTreeCheckpointServing, @unchec
     private let lock = NSLock()
     var captureCalls: [CaptureCall] = []
     var pruneCount = 0
+    var prunePolicies: [WorkingTreeCheckpointRetentionPolicy] = []
     var ignoredSet: Set<String> = []
     var appOriginatedFlag = false
     var automaticOverride: Bool? = nil
@@ -183,7 +184,10 @@ private final class FakeCheckpointService: WorkingTreeCheckpointServing, @unchec
         policy: WorkingTreeCheckpointRetentionPolicy,
         now: Date
     ) async throws -> [String] {
-        lock.withLock { pruneCount += 1 }
+        lock.withLock {
+            pruneCount += 1
+            prunePolicies.append(policy)
+        }
         return []
     }
 
@@ -293,6 +297,42 @@ final class RepositoryCheckpointControllerTests: XCTestCase {
         XCTAssertEqual(service.captureCalls.count, 3)
 
         controller.stop()
+    }
+
+    func testPruningUsesThePolicyForTheAccountPlan() async {
+        let clock = FakeClock()
+        let scheduler = ManualTestScheduler(clock: clock)
+        let service = FakeCheckpointService()
+        let controller = RepositoryCheckpointController(
+            repositoryURL: repoURL,
+            service: service,
+            now: { clock.now },
+            scheduleDelay: { scheduler.schedule(delay: $0, action: $1) },
+            readGlobalAutomaticEnabled: { true },
+            startsWatcher: false
+        )
+        controller.retentionPolicyProvider = { .free }
+
+        controller.start()
+        await controller.waitForStartup()
+
+        XCTAssertEqual(service.prunePolicies, [.free])
+        controller.stop()
+    }
+
+    func testRetentionIsShortOnFreeAndLongerOnPro() {
+        XCTAssertEqual(WorkingTreeCheckpointRetentionPolicy.free.maxAge, 6 * 60 * 60)
+        XCTAssertEqual(WorkingTreeCheckpointRetentionPolicy.pro.maxAge, 3 * 24 * 60 * 60)
+        XCTAssertEqual(
+            WorkingTreeCheckpointRetentionPolicy.forPlan(extendedRetention: .allowed, isPlanKnown: true), .pro
+        )
+        XCTAssertEqual(
+            WorkingTreeCheckpointRetentionPolicy.forPlan(extendedRetention: .denied(.requiresPro), isPlanKnown: true), .free
+        )
+        // A Pro account can look like Free while it loads; never prune with the shorter policy then.
+        XCTAssertEqual(
+            WorkingTreeCheckpointRetentionPolicy.forPlan(extendedRetention: .denied(.requiresPro), isPlanKnown: false), .pro
+        )
     }
 
     func testChangesSettlingDuringAnotherCaptureAreCapturedAfterwards() async {

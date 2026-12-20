@@ -319,12 +319,27 @@ nonisolated struct WorkingTreeCheckpointRestoreResult: Equatable, Sendable {
     let deletedPaths: [String]
 }
 
+/// How long automatic and before-restore checkpoints are kept. Agents change files constantly, so
+/// the history is short on purpose; manual checkpoints are never pruned.
 nonisolated struct WorkingTreeCheckpointRetentionPolicy: Equatable, Sendable {
-    static let `default` = WorkingTreeCheckpointRetentionPolicy(
-        maxAutoCheckpoints: 100,
-        maxAge: 7 * 24 * 60 * 60
+    static let free = WorkingTreeCheckpointRetentionPolicy(
+        maxAutoCheckpoints: 200,
+        maxAge: 6 * 60 * 60
+    )
+
+    static let pro = WorkingTreeCheckpointRetentionPolicy(
+        maxAutoCheckpoints: 1_000,
+        maxAge: 3 * 24 * 60 * 60
     )
 
     let maxAutoCheckpoints: Int
     let maxAge: TimeInterval
+
+    /// The policy for the account's plan. While the plan is still loading, a Pro account can look
+    /// like Free, so the longer Pro policy is used until the plan is known: pruning deletes
+    /// checkpoints and cannot be undone.
+    static func forPlan(extendedRetention: FeatureAccessDecision, isPlanKnown: Bool) -> Self {
+        if extendedRetention == .allowed || !isPlanKnown { return .pro }
+        return .free
+    }
 }

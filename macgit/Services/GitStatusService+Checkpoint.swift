@@ -281,7 +281,7 @@ extension GitStatusService {
     @discardableResult
     func pruneCheckpoints(
         in repositoryURL: URL,
-        policy: WorkingTreeCheckpointRetentionPolicy = .default,
+        policy: WorkingTreeCheckpointRetentionPolicy = .pro,
         protectedRefs: Set<String>? = nil,
         now: Date = Date()
     ) async throws -> [String] {
