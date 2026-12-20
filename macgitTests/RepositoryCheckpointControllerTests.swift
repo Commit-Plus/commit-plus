@@ -203,6 +203,12 @@ private final class FakeCheckpointService: WorkingTreeCheckpointServing, @unchec
         lock.withLock { ignoredSet.intersection(relativePaths) }
     }
 
+    var reflogEntry: HeadReflogEntry?
+
+    func latestHeadReflogEntry(in repositoryURL: URL) async -> HeadReflogEntry? {
+        lock.withLock { reflogEntry }
+    }
+
     func gitDirectoryURL(in repositoryURL: URL) async throws -> URL {
         repositoryURL.appendingPathComponent(".git", isDirectory: true)
     }
@@ -333,6 +339,57 @@ final class RepositoryCheckpointControllerTests: XCTestCase {
         XCTAssertEqual(
             WorkingTreeCheckpointRetentionPolicy.forPlan(extendedRetention: .denied(.requiresPro), isPlanKnown: false), .pro
         )
+    }
+
+    func testExternalGitCommandThatRewritesTheWorkingTreeIsCapturedRightAway() async {
+        let clock = FakeClock()
+        let scheduler = ManualTestScheduler(clock: clock)
+        let service = FakeCheckpointService()
+        service.reflogEntry = HeadReflogEntry(commitHash: "a1", subject: "commit: start", date: clock.now)
+        let controller = RepositoryCheckpointController(
+            repositoryURL: repoURL,
+            service: service,
+            now: { clock.now },
+            scheduleDelay: { scheduler.schedule(delay: $0, action: $1) },
+            readGlobalAutomaticEnabled: { true },
+            startsWatcher: false
+        )
+        controller.start()
+        await controller.waitForStartup()
+        XCTAssertEqual(service.captureCalls.count, 1)
+
+        // A commit moves HEAD but does not rewrite files: no extra checkpoint.
+        await scheduler.advance(by: 2)
+        service.reflogEntry = HeadReflogEntry(commitHash: "a2", subject: "commit: more", date: clock.now)
+        controller.handleFileSystemEvents(WorkingTreeChangeBatch(relativePaths: [], requiresRescan: false, headChanged: true))
+        await scheduler.advance(by: 1)
+        XCTAssertEqual(service.captureCalls.count, 1)
+
+        // reset --hard from a terminal or agent is captured within a second, even though the
+        // 30-second minimum spacing between automatic checkpoints has not passed.
+        service.reflogEntry = HeadReflogEntry(commitHash: "a1", subject: "reset: moving to HEAD~1", date: clock.now)
+        controller.handleFileSystemEvents(
+            WorkingTreeChangeBatch(relativePaths: ["src/App.swift"], requiresRescan: false, headChanged: true)
+        )
+        await scheduler.advance(by: 1)
+        XCTAssertEqual(service.captureCalls.count, 2)
+        XCTAssertEqual(service.captureCalls.last?.trigger, .afterGitCommand)
+        XCTAssertEqual(service.captureCalls.last?.label, "After reset: moving to HEAD~1")
+        XCTAssertEqual(controller.lastExternalGitCommand?.subject, "reset: moving to HEAD~1")
+
+        // The same reflog entry is handled once.
+        controller.handleFileSystemEvents(WorkingTreeChangeBatch(relativePaths: [], requiresRescan: false, headChanged: true))
+        await scheduler.advance(by: 1)
+        XCTAssertEqual(service.captureCalls.filter { $0.trigger == .afterGitCommand }.count, 1)
+
+        // A checkout made by Commit+ itself is not reported.
+        service.appOriginatedFlag = true
+        service.reflogEntry = HeadReflogEntry(commitHash: "b1", subject: "checkout: moving from main to topic", date: clock.now)
+        controller.handleFileSystemEvents(WorkingTreeChangeBatch(relativePaths: [], requiresRescan: false, headChanged: true))
+        await scheduler.advance(by: 1)
+        XCTAssertEqual(service.captureCalls.filter { $0.trigger == .afterGitCommand }.count, 1)
+
+        controller.stop()
     }
 
     func testChangesSettlingDuringAnotherCaptureAreCapturedAfterwards() async {

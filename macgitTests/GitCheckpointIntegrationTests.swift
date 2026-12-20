@@ -426,6 +426,49 @@ final class GitCheckpointIntegrationTests: XCTestCase {
                        "Before undoing or redoing a restore")
     }
 
+    func testLatestHeadReflogEntryReportsExternalResetAndCheckout() async throws {
+        let repoURL = try makeTempRepo()
+        try "second\n".write(to: repoURL.appendingPathComponent("tracked.txt"), atomically: true, encoding: .utf8)
+        try runGit(["commit", "-am", "second"], in: repoURL)
+
+        let afterCommit = await GitStatusService.shared.latestHeadReflogEntry(in: repoURL)
+        XCTAssertEqual(afterCommit?.subject, "commit: second")
+        XCTAssertEqual(afterCommit?.rewritesWorkingTree, false)
+
+        try runGit(["reset", "--hard", "HEAD~1"], in: repoURL)
+        let afterReset = await GitStatusService.shared.latestHeadReflogEntry(in: repoURL)
+        XCTAssertEqual(afterReset?.subject, "reset: moving to HEAD~1")
+        XCTAssertEqual(afterReset?.rewritesWorkingTree, true)
+        XCTAssertEqual(afterReset?.commitHash, try runGitOutput(["rev-parse", "HEAD"], in: repoURL))
+        let resetDate = try XCTUnwrap(afterReset?.date)
+        XCTAssertLessThan(abs(resetDate.timeIntervalSinceNow), 60)
+
+        try runGit(["switch", "-c", "topic"], in: repoURL)
+        let afterSwitch = await GitStatusService.shared.latestHeadReflogEntry(in: repoURL)
+        XCTAssertEqual(afterSwitch?.subject, "checkout: moving from main to topic")
+        XCTAssertEqual(afterSwitch?.rewritesWorkingTree, true)
+    }
+
+    func testHeadReflogEntryClassifiesCommands() {
+        func entry(_ subject: String) -> HeadReflogEntry {
+            HeadReflogEntry(commitHash: "abc", subject: subject, date: Date())
+        }
+        for subject in ["reset: moving to HEAD~1", "checkout: moving from main to topic",
+                        "rebase (start): checkout main", "rebase -i (finish): returning to refs/heads/x",
+                        "merge topic: Fast-forward", "pull: Fast-forward"] {
+            XCTAssertTrue(entry(subject).rewritesWorkingTree, subject)
+        }
+        for subject in ["commit: add file", "commit (amend): fix", "cherry-pick: x", "commit (initial): first",
+                        "resetting: nothing"] {
+            XCTAssertFalse(entry(subject).rewritesWorkingTree, subject)
+        }
+        XCTAssertNil(HeadReflogEntry.parse(""))
+        XCTAssertEqual(
+            HeadReflogEntry.parse("abc\u{0}reset: moving to HEAD~1\u{0}HEAD@{1700000000}\n"),
+            HeadReflogEntry(commitHash: "abc", subject: "reset: moving to HEAD~1", date: Date(timeIntervalSince1970: 1_700_000_000))
+        )
+    }
+
     private func makeEmptyTempRepo() throws -> URL {
         let repoURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("macgit-checkpoint-test-\(UUID().uuidString)", isDirectory: true)

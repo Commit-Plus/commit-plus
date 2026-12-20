@@ -54,6 +54,7 @@ protocol WorkingTreeCheckpointServing: Sendable {
 
     func ignoredPaths(from relativePaths: [String], in repositoryURL: URL) async throws -> Set<String>
     func gitDirectoryURL(in repositoryURL: URL) async throws -> URL
+    func latestHeadReflogEntry(in repositoryURL: URL) async -> HeadReflogEntry?
     func checkpointAutomaticOverride(in repositoryURL: URL) async -> Bool?
 
     func planCheckpointRestore(
@@ -178,6 +179,9 @@ final class RepositoryCheckpointController: ObservableObject {
         var maxBurstInterval: TimeInterval = 60.0
         var minAutoInterval: TimeInterval = 30.0
         var retryInterval: TimeInterval = 15.0
+        /// How long to wait after HEAD changes before reading the reflog, so a command that
+        /// writes several files has finished.
+        var headChangeSettleInterval: TimeInterval = 1.0
         /// Used until a window provides the account's plan through `retentionPolicyProvider`.
         var retentionPolicy: WorkingTreeCheckpointRetentionPolicy = .pro
     }
@@ -193,6 +197,8 @@ final class RepositoryCheckpointController: ObservableObject {
     @Published private(set) var lastAutomaticCaptureAt: Date?
     @Published private(set) var lastAutomaticFailureMessage: String?
     @Published private(set) var lastAutomaticFailureAt: Date?
+    /// The last Git command run outside Commit+ that rewrote the working tree, if any this session.
+    @Published private(set) var lastExternalGitCommand: HeadReflogEntry?
     @Published private(set) var repositoryAutomaticOverride: Bool?
     @Published private(set) var globalAutomaticEnabled: Bool
 
@@ -220,6 +226,11 @@ final class RepositoryCheckpointController: ObservableObject {
     private var pendingCaptureTask: Task<Void, Never>?
     private var pendingCaptureDeadline: Date?
     private var retryTask: Task<Void, Never>?
+    private var headCheckTask: Task<Void, Never>?
+    /// The newest HEAD reflog entry already accounted for, so each Git command is handled once.
+    private var lastSeenReflogEntry: HeadReflogEntry?
+    /// Whether a HEAD change since the last reflog check came from outside Commit+.
+    private var pendingHeadChangeIsExternal = false
     private var diffStatTasks: [String: Task<Void, Never>] = [:]
     private var settingsObserver: NSObjectProtocol?
     private var repositoryChangeObserver: NSObjectProtocol?
@@ -258,6 +269,7 @@ final class RepositoryCheckpointController: ObservableObject {
         startupTask?.cancel()
         pendingCaptureTask?.cancel()
         retryTask?.cancel()
+        headCheckTask?.cancel()
         for task in diffStatTasks.values {
             task.cancel()
         }
@@ -330,6 +342,9 @@ final class RepositoryCheckpointController: ObservableObject {
         pendingCaptureDeadline = nil
         retryTask?.cancel()
         retryTask = nil
+        headCheckTask?.cancel()
+        headCheckTask = nil
+        pendingHeadChangeIsExternal = false
         for task in diffStatTasks.values {
             task.cancel()
         }
@@ -368,6 +383,9 @@ final class RepositoryCheckpointController: ObservableObject {
             self.watcher = watcher
         }
 
+        lastSeenReflogEntry = await service.latestHeadReflogEntry(in: repositoryURL)
+        guard isStarted, !Task.isCancelled else { return }
+
         await refreshCheckpoints()
         guard isStarted, !Task.isCancelled else { return }
 
@@ -397,6 +415,8 @@ final class RepositoryCheckpointController: ObservableObject {
             retryTask = nil
             clearPendingChangeState()
         } else if !wasEnabled, isStarted {
+            // Git commands run while capture was off are not reported afterwards.
+            lastSeenReflogEntry = await service.latestHeadReflogEntry(in: repositoryURL)
             await performAutomaticCapture(isBaseline: true)
         }
     }
@@ -408,9 +428,14 @@ final class RepositoryCheckpointController: ObservableObject {
         guard isAutomaticCaptureEffectivelyEnabled else { return }
 
         let timestamp = eventDate ?? now()
-        if service.isWorkingTreeMutationAppOriginated(in: repositoryURL, at: timestamp) {
+        let isAppOriginated = service.isWorkingTreeMutationAppOriginated(in: repositoryURL, at: timestamp)
+        if batch.headChanged {
+            scheduleHeadCheck(isExternal: !isAppOriginated)
+        }
+        if isAppOriginated {
             return
         }
+        guard batch.requiresRescan || !batch.relativePaths.isEmpty else { return }
 
         if batch.requiresRescan {
             pendingRequiresRescan = true
@@ -423,6 +448,44 @@ final class RepositoryCheckpointController: ObservableObject {
         lastPendingChangeAt = timestamp
 
         schedulePendingCapture(relativeTo: timestamp)
+    }
+
+    // MARK: - Git Commands Run Outside Commit+
+
+    private func scheduleHeadCheck(isExternal: Bool) {
+        if isExternal { pendingHeadChangeIsExternal = true }
+        headCheckTask?.cancel()
+        headCheckTask = scheduleDelay(configuration.headChangeSettleInterval) { [weak self] in
+            await self?.checkHeadReflog()
+        }
+    }
+
+    /// Captures a checkpoint right after a Git command run outside Commit+, such as
+    /// `reset --hard` or a checkout, replaced working-tree files. Git offers no hook before such a
+    /// command overwrites files, so the checkpoint before this one holds the replaced state.
+    private func checkHeadReflog() async {
+        headCheckTask = nil
+        guard isStarted else { return }
+        guard !isCaptureInFlight else {
+            // Keep the pending change and check again once the running capture has finished.
+            scheduleHeadCheck(isExternal: pendingHeadChangeIsExternal)
+            return
+        }
+        let isExternal = pendingHeadChangeIsExternal
+        pendingHeadChangeIsExternal = false
+
+        guard let entry = await service.latestHeadReflogEntry(in: repositoryURL),
+              entry != lastSeenReflogEntry else { return }
+        lastSeenReflogEntry = entry
+        guard isExternal, entry.rewritesWorkingTree,
+              isStarted, isAutomaticCaptureEffectivelyEnabled else { return }
+
+        lastExternalGitCommand = entry
+        await performAutomaticCapture(
+            isBaseline: false,
+            trigger: .afterGitCommand,
+            label: "After \(entry.subject)"
+        )
     }
 
     private func schedulePendingCapture(relativeTo currentTime: Date) {
@@ -487,7 +550,11 @@ final class RepositoryCheckpointController: ObservableObject {
         await performAutomaticCapture(isBaseline: false)
     }
 
-    private func performAutomaticCapture(isBaseline: Bool) async {
+    private func performAutomaticCapture(
+        isBaseline: Bool,
+        trigger: WorkingTreeCheckpointTrigger = .automatic,
+        label: String? = nil
+    ) async {
         guard isStarted, isAutomaticCaptureEffectivelyEnabled else { return }
         guard !isCaptureInFlight else { return }
 
@@ -500,8 +567,8 @@ final class RepositoryCheckpointController: ObservableObject {
         do {
             let captured = try await service.captureCheckpoint(
                 in: repositoryURL,
-                trigger: .automatic,
-                label: nil,
+                trigger: trigger,
+                label: label,
                 deduplicate: true,
                 capturedAt: captureTime
             )

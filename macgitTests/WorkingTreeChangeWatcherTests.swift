@@ -33,6 +33,49 @@ final class WorkingTreeChangeWatcherTests: XCTestCase {
         XCTAssertEqual(batch.relativePaths, ["src/App.swift", "README.md"])
     }
 
+    func testHeadAndHeadReflogChangesAreReportedSeparately() {
+        let root = "/tmp/example-repo"
+        let modifiedFlag = Int(kFSEventStreamEventFlagItemModified | kFSEventStreamEventFlagItemIsFile)
+        let renamedFlag = Int(kFSEventStreamEventFlagItemRenamed | kFSEventStreamEventFlagItemIsFile)
+
+        let headOnly = WorkingTreeChangeWatcher.filterBatch(
+            [("\(root)/.git/HEAD", renamedFlag), ("\(root)/.git/index", modifiedFlag)],
+            worktreeRootPath: root,
+            gitDirectoryPath: "\(root)/.git"
+        )
+        XCTAssertTrue(headOnly.headChanged)
+        XCTAssertTrue(headOnly.relativePaths.isEmpty)
+        XCTAssertFalse(headOnly.isEmpty)
+
+        let reflog = WorkingTreeChangeWatcher.filterBatch(
+            [("\(root)/.git/logs/HEAD", modifiedFlag), ("\(root)/src/App.swift", modifiedFlag)],
+            worktreeRootPath: root,
+            gitDirectoryPath: "\(root)/.git"
+        )
+        XCTAssertTrue(reflog.headChanged)
+        XCTAssertEqual(reflog.relativePaths, ["src/App.swift"])
+
+        // A linked worktree's HEAD lives in its own Git directory outside the worktree.
+        let linkedGitDir = "/tmp/main-repo/.git/worktrees/linked-wt"
+        XCTAssertEqual(
+            WorkingTreeChangeWatcher.filterEvent(
+                path: "\(linkedGitDir)/HEAD",
+                flags: renamedFlag,
+                worktreeRootPath: "/tmp/linked-wt",
+                gitDirectoryPath: linkedGitDir
+            ),
+            .head
+        )
+        XCTAssertEqual(
+            WorkingTreeChangeWatcher.watchedPaths(rootPath: "/tmp/linked-wt", gitDirectoryPath: linkedGitDir),
+            ["/tmp/linked-wt", linkedGitDir]
+        )
+        XCTAssertEqual(
+            WorkingTreeChangeWatcher.watchedPaths(rootPath: root, gitDirectoryPath: "\(root)/.git"),
+            [root]
+        )
+    }
+
     func testFilterEventDropsExternalLinkedWorktreeGitDirectory() {
         let worktreeRoot = "/tmp/linked-wt"
         let externalGitDir = "/tmp/main-repo/.git/worktrees/linked-wt"

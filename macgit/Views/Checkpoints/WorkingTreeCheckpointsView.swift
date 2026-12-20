@@ -2,8 +2,9 @@
 import SwiftUI
 
 private enum CheckpointComparisonMode: String, CaseIterable, Identifiable {
-    case workingTree = "vs Working Tree"
-    case previousCheckpoint = "vs Previous"
+    case workingTree
+    case previousCheckpoint
+    case otherCheckpoint
 
     var id: String { rawValue }
 }
@@ -18,6 +19,8 @@ struct WorkingTreeCheckpointsView: View {
 
     @State private var selectedCheckpointID: String?
     @State private var comparisonMode: CheckpointComparisonMode = .workingTree
+    /// The second checkpoint of an "vs Checkpoint" comparison.
+    @State private var otherCheckpointID: String?
     @State private var comparisonSnapshot: ReferenceComparisonSnapshot?
     @State private var comparisonFiles: [CommitFileChange] = []
     @State private var lineCounts: [String: FileLineChangeCount] = [:]
@@ -51,6 +54,53 @@ struct WorkingTreeCheckpointsView: View {
         return controller.previousCheckpoint(before: selectedCheckpoint)
     }
 
+    private var otherCheckpoint: WorkingTreeCheckpoint? {
+        guard let otherCheckpointID, otherCheckpointID != selectedCheckpoint?.id else { return nil }
+        return controller.checkpoints.first { $0.id == otherCheckpointID }
+    }
+
+    private static let workingTreeTarget = "comparison.working-tree"
+    private static let previousCheckpointTarget = "comparison.previous-checkpoint"
+
+    /// One menu for every comparison: the working tree, the previous checkpoint, or any other
+    /// checkpoint (tagged by its ID).
+    private var comparisonTarget: Binding<String> {
+        Binding(
+            get: {
+                switch comparisonMode {
+                case .workingTree: Self.workingTreeTarget
+                case .previousCheckpoint: Self.previousCheckpointTarget
+                case .otherCheckpoint:
+                    // The previous checkpoint is listed once, under its own item.
+                    if let other = otherCheckpoint {
+                        other.id == previousCheckpoint?.id ? Self.previousCheckpointTarget : other.id
+                    } else {
+                        Self.workingTreeTarget
+                    }
+                }
+            },
+            set: { target in
+                switch target {
+                case Self.workingTreeTarget: comparisonMode = .workingTree
+                case Self.previousCheckpointTarget: comparisonMode = .previousCheckpoint
+                default:
+                    otherCheckpointID = target
+                    comparisonMode = .otherCheckpoint
+                }
+            }
+        )
+    }
+
+    /// Checkpoints listed below the fixed menu items; the previous one already has its own item.
+    private var otherComparableCheckpoints: [WorkingTreeCheckpoint] {
+        comparableCheckpoints.filter { $0.id != previousCheckpoint?.id }
+    }
+
+    /// Checkpoints the selected one can be compared with, newest first.
+    private var comparableCheckpoints: [WorkingTreeCheckpoint] {
+        controller.checkpoints.filter { $0.id != selectedCheckpoint?.id }
+    }
+
     var body: some View {
         HSplitView {
             timelineSidebar
@@ -75,9 +125,20 @@ struct WorkingTreeCheckpointsView: View {
             if comparisonMode == .previousCheckpoint && previousCheckpoint == nil {
                 comparisonMode = .workingTree
             }
+            if comparisonMode == .otherCheckpoint && otherCheckpoint == nil {
+                otherCheckpointID = defaultOtherCheckpointID
+                if otherCheckpointID == nil { comparisonMode = .workingTree }
+            }
             reloadComparison()
         }
-        .onChange(of: comparisonMode) { _, _ in
+        .onChange(of: comparisonMode) { _, newMode in
+            if newMode == .otherCheckpoint && otherCheckpoint == nil {
+                otherCheckpointID = defaultOtherCheckpointID
+            }
+            reloadComparison()
+        }
+        .onChange(of: otherCheckpointID) { _, _ in
+            guard comparisonMode == .otherCheckpoint else { return }
             reloadComparison()
         }
         .onChange(of: selectedFile) { _, newFile in
@@ -289,6 +350,10 @@ struct WorkingTreeCheckpointsView: View {
                     .background(Color.green.opacity(0.08))
                     Divider()
                 }
+                if checkpoint.trigger == .afterGitCommand {
+                    externalGitCommandBanner
+                    Divider()
+                }
                 comparisonContent
             }
         } else {
@@ -296,7 +361,7 @@ struct WorkingTreeCheckpointsView: View {
                 EmptyStateView(
                     icon: "clock.arrow.circlepath",
                     message: "Select a checkpoint",
-                    detail: "Inspect changes against the working tree or previous checkpoint, or restore files."
+                    detail: "Inspect changes against the working tree or another checkpoint, or restore files."
                 )
                 Button("Create Checkpoint…") {
                     showingCreateSheet = true
@@ -305,6 +370,32 @@ struct WorkingTreeCheckpointsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// Explains an "After Git Command" checkpoint: the files the command replaced are in the
+    /// checkpoint before it, because Git runs no hook before a command overwrites files.
+    private var externalGitCommandBanner: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(.orange)
+            Text("A Git command run outside Commit+ replaced working-tree files. Your files from before it are in the previous checkpoint.")
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            if let previousCheckpoint {
+                Button("What Changed") {
+                    comparisonMode = .previousCheckpoint
+                }
+                .disabled(comparisonMode == .previousCheckpoint)
+                Button("Open Previous Checkpoint") {
+                    comparisonMode = .workingTree
+                    selectedCheckpointID = previousCheckpoint.id
+                }
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.orange.opacity(0.08))
     }
 
     private func detailHeader(for checkpoint: WorkingTreeCheckpoint) -> some View {
@@ -373,16 +464,21 @@ struct WorkingTreeCheckpointsView: View {
             }
 
             HStack(spacing: 12) {
-                Picker("Compare", selection: $comparisonMode) {
-                    Text(CheckpointComparisonMode.workingTree.rawValue)
-                        .tag(CheckpointComparisonMode.workingTree)
-                    Text(CheckpointComparisonMode.previousCheckpoint.rawValue)
-                        .tag(CheckpointComparisonMode.previousCheckpoint)
-                        .disabled(previousCheckpoint == nil)
+                Picker("Compare with", selection: comparisonTarget) {
+                    Text("Working Tree").tag(Self.workingTreeTarget)
+                    if previousCheckpoint != nil {
+                        Text("Previous Checkpoint").tag(Self.previousCheckpointTarget)
+                    }
+                    if !otherComparableCheckpoints.isEmpty {
+                        Divider()
+                        ForEach(otherComparableCheckpoints) { other in
+                            Text("\(other.displayTitle) · \(other.capturedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .tag(other.id)
+                        }
+                    }
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 260)
+                .pickerStyle(.menu)
+                .fixedSize()
 
                 Text(comparisonDirectionSubtitle)
                     .font(.caption)
@@ -416,7 +512,19 @@ struct WorkingTreeCheckpointsView: View {
             return previousCheckpoint == nil
                 ? "No earlier checkpoint to compare against"
                 : "Changes introduced since the previous checkpoint"
+        case .otherCheckpoint:
+            guard let selectedCheckpoint, let otherCheckpoint else {
+                return "Choose a checkpoint to compare with"
+            }
+            return WorkingTreeCheckpoint.chronological(selectedCheckpoint, otherCheckpoint).older == selectedCheckpoint
+                ? "Changes from this checkpoint to the chosen one"
+                : "Changes from the chosen checkpoint to this one"
         }
+    }
+
+    /// The previous checkpoint when there is one, otherwise the newest other checkpoint.
+    private var defaultOtherCheckpointID: String? {
+        previousCheckpoint?.id ?? comparableCheckpoints.first?.id
     }
 
     @ViewBuilder
@@ -440,9 +548,7 @@ struct WorkingTreeCheckpointsView: View {
             EmptyStateView(
                 icon: "checkmark.circle",
                 message: "No file differences",
-                detail: comparisonMode == .workingTree
-                    ? "The working tree currently matches this checkpoint."
-                    : "This checkpoint has the same working-tree files as the previous checkpoint."
+                detail: noDifferencesDetail
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else {
@@ -452,6 +558,14 @@ struct WorkingTreeCheckpointsView: View {
                 diffDetailPane
                     .frame(minWidth: 300, maxWidth: .infinity, maxHeight: .infinity)
             }
+        }
+    }
+
+    private var noDifferencesDetail: String {
+        switch comparisonMode {
+        case .workingTree: "The working tree currently matches this checkpoint."
+        case .previousCheckpoint: "This checkpoint has the same working-tree files as the previous checkpoint."
+        case .otherCheckpoint: "Both checkpoints have the same working-tree files."
         }
     }
 
@@ -648,6 +762,7 @@ struct WorkingTreeCheckpointsView: View {
 
         let mode = comparisonMode
         let previous = previousCheckpoint
+        let other = otherCheckpoint
         let repoURL = controller.repositoryURL
 
         isLoadingComparison = true
@@ -668,6 +783,15 @@ struct WorkingTreeCheckpointsView: View {
                     }
                     baseCommit = previous.commitHash
                     targetCommit = checkpoint.commitHash
+                case .otherCheckpoint:
+                    guard let other else {
+                        isLoadingComparison = false
+                        return
+                    }
+                    // Always show the change from the older checkpoint to the newer one.
+                    let (older, newer) = WorkingTreeCheckpoint.chronological(checkpoint, other)
+                    baseCommit = older.commitHash
+                    targetCommit = newer.commitHash
                 }
 
                 let snapshot = ReferenceComparisonSnapshot(
@@ -839,6 +963,7 @@ struct WorkingTreeCheckpointsView: View {
         case .manual: .blue
         case .automatic: .secondary
         case .beforeRestore: .orange
+        case .afterGitCommand: .red
         }
     }
 
@@ -926,6 +1051,7 @@ private struct CheckpointTimelineRow: View {
         case .manual: .blue
         case .automatic: .secondary
         case .beforeRestore: .orange
+        case .afterGitCommand: .red
         }
     }
 }

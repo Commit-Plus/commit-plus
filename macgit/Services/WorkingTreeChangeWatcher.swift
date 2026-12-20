@@ -5,15 +5,19 @@ import Foundation
 nonisolated struct WorkingTreeChangeBatch: Equatable, Sendable {
     let relativePaths: [String]
     let requiresRescan: Bool
+    /// `HEAD` or its reflog changed, for example because a Git command moved the branch.
+    var headChanged: Bool = false
 
     var isEmpty: Bool {
-        relativePaths.isEmpty && !requiresRescan
+        relativePaths.isEmpty && !requiresRescan && !headChanged
     }
 }
 
 nonisolated enum WorkingTreeChangeEvent: Equatable, Sendable {
     case path(String)
     case rescan
+    /// The worktree's `HEAD` or `logs/HEAD` changed inside its Git directory.
+    case head
 }
 
 /// Watches a single repository worktree root using FSEvents and reports changed paths
@@ -82,7 +86,7 @@ final class WorkingTreeChangeWatcher {
             nil,
             Self.callback,
             &context,
-            [rootPath] as CFArray,
+            Self.watchedPaths(rootPath: rootPath, gitDirectoryPath: gitPath) as CFArray,
             FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
             0.5,
             flags
@@ -141,6 +145,7 @@ final class WorkingTreeChangeWatcher {
         var seenPaths: Set<String> = []
         var relativePaths: [String] = []
         var requiresRescan = false
+        var headChanged = false
 
         for event in events {
             guard let classified = filterEvent(
@@ -154,13 +159,19 @@ final class WorkingTreeChangeWatcher {
             switch classified {
             case .rescan:
                 requiresRescan = true
+            case .head:
+                headChanged = true
             case .path(let relativePath):
                 if seenPaths.insert(relativePath).inserted {
                     relativePaths.append(relativePath)
                 }
             }
         }
-        return WorkingTreeChangeBatch(relativePaths: relativePaths, requiresRescan: requiresRescan)
+        return WorkingTreeChangeBatch(
+            relativePaths: relativePaths,
+            requiresRescan: requiresRescan,
+            headChanged: headChanged
+        )
     }
 
     /// Classifies a single FSEvents callback entry. Drops anything inside `.git` or `gitDirectoryPath`
@@ -181,6 +192,16 @@ final class WorkingTreeChangeWatcher {
 
         let cleanPath = normalizedPath(path)
         let cleanRoot = normalizedPath(worktreeRootPath)
+
+        // Git moves HEAD by renaming HEAD.lock over HEAD and appends to logs/HEAD, so both
+        // signal a command such as reset, checkout or rebase run from outside Commit+.
+        let headGitDirectory = gitDirectoryPath.map(normalizedPath) ?? cleanRoot + "/.git"
+        if cleanPath == headGitDirectory + "/HEAD" || cleanPath == headGitDirectory + "/logs/HEAD" {
+            let headFlags = kFSEventStreamEventFlagItemCreated
+                | kFSEventStreamEventFlagItemRenamed
+                | kFSEventStreamEventFlagItemModified
+            return flags & headFlags != 0 ? .head : nil
+        }
 
         if let gitDirectoryPath {
             let cleanGit = normalizedPath(gitDirectoryPath)
@@ -214,6 +235,16 @@ final class WorkingTreeChangeWatcher {
         let relativePath = String(cleanPath.dropFirst(rootPrefix.count))
         guard !relativePath.isEmpty else { return nil }
         return .path(relativePath)
+    }
+
+    /// A linked worktree keeps its HEAD in a Git directory outside the worktree, so watch it too.
+    nonisolated static func watchedPaths(rootPath: String, gitDirectoryPath: String?) -> [String] {
+        guard let gitDirectoryPath,
+              gitDirectoryPath != rootPath,
+              !gitDirectoryPath.hasPrefix(rootPath + "/") else {
+            return [rootPath]
+        }
+        return [rootPath, gitDirectoryPath]
     }
 
     nonisolated private static func normalizedPath(_ path: String) -> String {

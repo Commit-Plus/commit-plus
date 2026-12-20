@@ -375,6 +375,20 @@ extension GitStatusService {
         }
     }
 
+    /// The newest `HEAD` reflog entry of this worktree, or nil when it has no reflog.
+    func latestHeadReflogEntry(in repositoryURL: URL) async -> HeadReflogEntry? {
+        await RepositoryActionAudit.$isSuppressed.withValue(true) {
+            guard let data = try? await runGitRaw(
+                arguments: ["--no-optional-locks", "log", "-g", "-1", "--date=unix", "--format=%H%x00%gs%x00%gd", "HEAD"],
+                in: repositoryURL,
+                environment: Self.statusReadEnvironment
+            ) else {
+                return nil
+            }
+            return HeadReflogEntry.parse(String(decoding: data, as: UTF8.self))
+        }
+    }
+
     func gitDirectoryURL(in repositoryURL: URL) async throws -> URL {
         try await RepositoryActionAudit.$isSuppressed.withValue(true) {
             let data = try await runGitRaw(

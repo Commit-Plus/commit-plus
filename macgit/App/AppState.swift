@@ -37,6 +37,7 @@ final class AppState: ObservableObject {
     private static let showHeaderMergeButtonKey = "showHeaderMergeButton"
     private static let showHeaderStashButtonKey = "showHeaderStashButton"
     private static let showHeaderTagButtonKey = "showHeaderTagButton"
+    private static let showHeaderCheckpointButtonKey = "showHeaderCheckpointButton"
     private static let showHeaderUndoButtonKey = "showHeaderUndoButton"
     private static let showHeaderRemoteButtonKey = "showHeaderRemoteButton"
     private static let showHeaderFinderButtonKey = "showHeaderFinderButton"
@@ -184,6 +185,13 @@ final class AppState: ObservableObject {
             if !isApplyingSnapshot {
                 currentSettingsSnapshot = snapshot
             }
+        }
+    }
+    /// Stored on this Mac only. It is not part of the synced settings snapshot, so the cloud
+    /// settings document and its Firestore rules stay unchanged.
+    @Published var showHeaderCheckpointButton: Bool {
+        didSet {
+            userDefaults.set(showHeaderCheckpointButton, forKey: Self.showHeaderCheckpointButtonKey)
         }
     }
     @Published private(set) var showHeaderUndoButton: Bool {
@@ -422,6 +430,7 @@ final class AppState: ObservableObject {
         self.showHeaderMergeButton = showHeaderMergeButton
         self.showHeaderStashButton = showHeaderStashButton
         self.showHeaderTagButton = showHeaderTagButton
+        self.showHeaderCheckpointButton = userDefaults.object(forKey: Self.showHeaderCheckpointButtonKey) as? Bool ?? true
         self.showHeaderUndoButton = loadedSnapshot.showHeaderUndoButton
         self.showHeaderRemoteButton = loadedSnapshot.showHeaderRemoteButton
         self.showHeaderFinderButton = loadedSnapshot.showHeaderFinderButton

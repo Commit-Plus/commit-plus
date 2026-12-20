@@ -5,12 +5,16 @@ nonisolated enum WorkingTreeCheckpointTrigger: String, Codable, Equatable, Hasha
     case manual = "manual"
     case automatic = "automatic"
     case beforeRestore = "before-restore"
+    /// Captured right after a Git command run outside Commit+ rewrote the working tree, such as
+    /// `reset --hard` or a checkout. The checkpoint before it holds the state the command replaced.
+    case afterGitCommand = "after-git-command"
 
     var displayName: String {
         switch self {
         case .manual: "Manual"
         case .automatic: "Automatic"
         case .beforeRestore: "Before Restore"
+        case .afterGitCommand: "After Git Command"
         }
     }
 
@@ -19,14 +23,44 @@ nonisolated enum WorkingTreeCheckpointTrigger: String, Codable, Equatable, Hasha
         case .manual: "bookmark.fill"
         case .automatic: "clock.arrow.circlepath"
         case .beforeRestore: "arrow.uturn.backward.circle"
+        case .afterGitCommand: "exclamationmark.triangle"
         }
     }
 
     var isAutoPrunable: Bool {
         switch self {
         case .manual: false
-        case .automatic, .beforeRestore: true
+        case .automatic, .beforeRestore, .afterGitCommand: true
         }
+    }
+}
+
+/// The newest entry of the worktree's `HEAD` reflog.
+nonisolated struct HeadReflogEntry: Equatable, Sendable {
+    let commitHash: String
+    /// The reflog message, such as "reset: moving to HEAD~1".
+    let subject: String
+    let date: Date
+
+    /// Commands that replace working-tree files with another commit's content. Commits, amends
+    /// and cherry-picks only add to history and are not included.
+    var rewritesWorkingTree: Bool {
+        let action = subject.prefix { $0 != ":" }.lowercased()
+        let rewritingActions = ["reset", "checkout", "rebase", "merge", "pull"]
+        return rewritingActions.contains { action == $0 || action.hasPrefix($0 + " ") }
+    }
+
+    /// Parses `git log -g -1 --date=unix --format=%H%x00%gs%x00%gd` output.
+    static func parse(_ output: String) -> HeadReflogEntry? {
+        let fields = output.trimmingCharacters(in: .newlines).components(separatedBy: "\u{0}")
+        guard fields.count == 3, !fields[0].isEmpty,
+              let open = fields[2].firstIndex(of: "{"),
+              let close = fields[2].lastIndex(of: "}"),
+              open < close,
+              let seconds = TimeInterval(fields[2][fields[2].index(after: open)..<close]) else {
+            return nil
+        }
+        return HeadReflogEntry(commitHash: fields[0], subject: fields[1], date: Date(timeIntervalSince1970: seconds))
     }
 }
 
@@ -225,6 +259,15 @@ nonisolated struct WorkingTreeCheckpoint: Identifiable, Equatable, Hashable, Sen
             return label
         }
         return trigger.displayName
+    }
+
+    /// The two checkpoints ordered from older to newer, so a comparison always shows what changed
+    /// over time whichever of them is selected.
+    static func chronological(
+        _ first: WorkingTreeCheckpoint,
+        _ second: WorkingTreeCheckpoint
+    ) -> (older: WorkingTreeCheckpoint, newer: WorkingTreeCheckpoint) {
+        first.capturedAt <= second.capturedAt ? (first, second) : (second, first)
     }
 }
 

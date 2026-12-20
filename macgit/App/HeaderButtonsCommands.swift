@@ -28,6 +28,7 @@ struct HeaderButtonsCommands: Commands {
                 Toggle("Merge", isOn: $appState.showHeaderMergeButton)
                 Toggle("Stash", isOn: $appState.showHeaderStashButton)
                 Toggle("Tag", isOn: $appState.showHeaderTagButton)
+                Toggle("Checkpoint", isOn: $appState.showHeaderCheckpointButton)
             }
         }
     }

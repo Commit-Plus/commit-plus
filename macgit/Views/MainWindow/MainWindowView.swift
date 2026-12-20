@@ -2378,6 +2378,12 @@ struct MainWindowView: View {
             if appState.showHeaderTagButton {
                 toolbarButton(icon: "tag", label: "Tag", showText: showText, disabled: syncing || operationInProgress, action: { showingNewTagSheet = true })
             }
+            if appState.showHeaderCheckpointButton {
+                toolbarButton(icon: "bookmark", label: "Checkpoint", showText: showText, disabled: operationInProgress, action: {
+                    WindowScopedNotification.post(name: .createWorkingTreeCheckpoint)
+                })
+                .help("Create a checkpoint of the working tree (⌘⇧K)")
+            }
         }
     }
 

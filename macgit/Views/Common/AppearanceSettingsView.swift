@@ -95,6 +95,13 @@ struct AppearanceSettingsView: View {
                     isOn: $appState.showHeaderTagButton
                 )
 
+                SettingsToggleRow(
+                    title: "Checkpoint",
+                    detail: "Show Create Checkpoint in the repository header, to save the working tree before an agent run.",
+                    systemImage: "bookmark",
+                    isOn: $appState.showHeaderCheckpointButton
+                )
+
             } header: {
                 Label("Header Shortcuts", systemImage: "rectangle.topthird.inset.filled")
             } footer: {
@@ -137,5 +144,6 @@ struct AppearanceSettingsView: View {
         appState.showHeaderMergeButton = true
         appState.showHeaderStashButton = true
         appState.showHeaderTagButton = true
+        appState.showHeaderCheckpointButton = true
     }
 }
