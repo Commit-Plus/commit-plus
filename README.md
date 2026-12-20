@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  A fast, native Git client for macOS.<br>
-  Free and open source.
+  The Git client for the age of coding agents.<br>
+  Native on macOS. Free and open source.
 </p>
 
 <p align="center">
@@ -31,11 +31,32 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/dark-commit-plus.png">
     <source media="(prefers-color-scheme: light)" srcset=".github/assets/commit-plus.png">
-    <img alt="Commit+ Git client for macOS" src=".github/assets/commit-plus.png" width="800">
+    <img alt="Commit+, an agent-driven Git client for macOS" src=".github/assets/commit-plus.png" width="800">
   </picture>
 </p>
 
-Commit+ is a native macOS Git client built with Swift and SwiftUI — designed to be fast, lightweight, and deeply integrated with the platform. Optional account features add settings sync, provider integrations, and AI-assisted workflows.
+Coding agents such as Claude Code, Codex, and Cursor now write a large share of the code in many repositories. They are fast, but they also rewrite dozens of files at once, work in parallel branches, and leave you with diffs too large to read line by line.
+
+Commit+ does not try to be another coding agent. It is the place where you **supervise, review, and safely land** the work your agents produce: every change they make is recoverable, every diff is easy to inspect, and every risky Git operation goes through checks and undo. Under the hood it is a fast, complete Git client built with Swift and SwiftUI, deeply integrated with macOS.
+
+## Built for agent-driven development
+
+### Available now
+
+- **Checkpoints and rewind**: While a repository is open, Commit+ automatically snapshots your working tree as files change, including untracked files and staged changes. Browse the timeline, see what an agent changed and when, and restore everything or only the files you pick. Every restore is protected by a safety checkpoint and can be undone. Checkpoints never touch branches, history, or remotes. Create a named one with `Shift+Cmd+K` before a big agent run. See [Checkpoints](https://docs.commitplus.app/features/checkpoints).
+- **Undo for Git actions**: Undo and redo commits, stashes, discards, branch operations, history rewrites, and supported remote actions, with precondition checks before anything destructive runs.
+- **Worktrees for parallel agents**: Create, label, move, lock, and remove worktrees from the sidebar, each with its own independent checkpoint timeline. Git Flow topics can start directly in a new worktree.
+- **Repository AI with guardrails**: Ask questions about your repository and let the assistant run Git actions only through typed tools, policies, and your confirmation. Bring your own key (OpenAI, Gemini, Claude, DeepSeek, OpenRouter), use Apple Intelligence, or use a local Claude Code or Codex CLI.
+- **Agent-friendly by design**: Background reads never take Git's index lock, so agents and terminals keep running Git commands while Commit+ is open. The `commit` CLI opens any repository or worktree from Terminal.
+
+### Coming soon
+
+These are planned and tracked in the [roadmap](https://github.com/Commit-Plus/commit-plus/issues/99). Feedback is welcome on each issue.
+
+- **Worktree dashboard** ([#95](https://github.com/Commit-Plus/commit-plus/issues/95)): see which agents are active, how far each worktree has diverged, how big each diff is, and whether two agents' work will conflict before you land it.
+- **Review mode for large diffs** ([#96](https://github.com/Commit-Plus/commit-plus/issues/96)): risk highlights for deleted tests, CI, config, and secrets; per-hunk accept and reject; and splitting one huge agent change into reviewable commits.
+- **Agent integration through MCP and the `commit` CLI** ([#97](https://github.com/Commit-Plus/commit-plus/issues/97)): let agents create checkpoints, commit with your rules, and undo through Commit+'s safety layer, with every action visible in the app.
+- **AI provenance** ([#98](https://github.com/Commit-Plus/commit-plus/issues/98)): show which commits were AI-assisted in History, commit details, and blame, with filters.
 
 ## Installation
 
@@ -51,17 +72,15 @@ brew install --cask commit-plus
 
 Or download the signed and notarized `.dmg` from the [latest release](https://github.com/Commit-Plus/commit-plus/releases/latest). Commit+ updates itself in the app either way.
 
-## Features
+## A complete Git client
+
+Everything you expect from a Git client is still here, built natively for macOS.
 
 ### Revision Browser & Visual Comparisons
 
 - **Browse any revision**: Explore its complete file and folder tree without checking it out, with text, image, and Git LFS previews.
 - **Compare files and folders**: Compare a path in your working tree or a revision against any commit, branch, or tag.
 - **Compare branches**: Inspect changed files, unique commits, merge bases, and ahead/behind counts using merge-base or tip-to-tip comparisons.
-
-### Checkpoints: A Safety Net for AI Agents
-
-Let a coding agent edit your repository without fear of losing work. While a repository is open, Commit+ automatically captures checkpoints of your working tree as files change, including untracked files and staged changes, and you can create named checkpoints with `Shift+Cmd+K`. Browse the timeline, compare any checkpoint with your current files, and restore everything or only the files you pick, with a safety checkpoint and undo for every restore. Checkpoints never touch branches, history, or remotes, and stay on your Mac. See [Checkpoints](https://docs.commitplus.app/features/checkpoints).
 
 ### Selective Apply & Revert
 
