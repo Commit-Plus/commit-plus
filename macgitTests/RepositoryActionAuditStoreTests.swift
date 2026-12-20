@@ -88,6 +88,55 @@ final class RepositoryActionAuditStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: databaseURL.path))
     }
 
+    func testRecordingContinuesAfterAnotherProcessDeletesTheFile() async {
+        let store = RepositoryActionAuditStore(url: databaseURL, postsNotifications: false)
+        await store.record(record(repository: "/repo", title: "Fetch origin"))
+
+        // Another Commit+ instance used to remove the shared file, which left this store's
+        // connection read-only and silently dropped every later record.
+        RepositoryActionAuditStore.removeSessionFile(at: databaseURL)
+        await store.record(record(repository: "/repo", title: "Commit"))
+
+        let summaries = await store.summaries(repositoryPath: "/repo")
+        XCTAssertEqual(summaries.map(\.title), ["Commit"])
+        XCTAssertTrue(FileManager.default.fileExists(atPath: databaseURL.path))
+    }
+
+    func testEachProcessHasItsOwnSessionFile() {
+        XCTAssertNotEqual(
+            RepositoryActionAuditStore.sessionFileName(processID: 100),
+            RepositoryActionAuditStore.sessionFileName(processID: 200)
+        )
+    }
+
+    func testRemovesOnlySessionFilesOfProcessesThatAreGone() throws {
+        let directory = databaseURL.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let names = [
+            RepositoryActionAuditStore.sessionFileName(processID: 10),
+            RepositoryActionAuditStore.sessionFileName(processID: 10) + "-journal",
+            RepositoryActionAuditStore.sessionFileName(processID: 20),
+            RepositoryActionAuditStore.sessionFileName(processID: 30),
+            "unrelated.sqlite"
+        ]
+        for name in names {
+            try Data().write(to: directory.appending(path: name))
+        }
+
+        RepositoryActionAuditStore.removeStaleSessionFiles(
+            in: directory,
+            currentProcessID: 30,
+            isProcessRunning: { $0 == 20 }
+        )
+
+        let remaining = Set(try FileManager.default.contentsOfDirectory(atPath: directory.path))
+        XCTAssertEqual(remaining, [
+            RepositoryActionAuditStore.sessionFileName(processID: 20),
+            RepositoryActionAuditStore.sessionFileName(processID: 30),
+            "unrelated.sqlite"
+        ])
+    }
+
     private func record(
         repository: String,
         title: String,

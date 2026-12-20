@@ -300,6 +300,8 @@ nonisolated enum RepositoryActionAudit {
 
 /// Session-only audit of mutating Git commands. Rows live on disk so long sessions do not
 /// grow memory; the file is reset on first open and removed when the app terminates.
+/// Each process has its own file: several Commit+ instances (for example a release and a
+/// development build) must never delete the file another one is writing.
 actor RepositoryActionAuditStore {
     static let shared = RepositoryActionAuditStore(url: sessionDatabaseURL)
 
@@ -309,8 +311,31 @@ actor RepositoryActionAuditStore {
             return FileManager.default.temporaryDirectory
                 .appending(path: "CommitPlusTests-\(UUID().uuidString)/action-audit.sqlite")
         }
-        return URL.applicationSupportDirectory.appending(path: "Commit+/LocalData/action-audit.sqlite")
+        return sessionDirectoryURL.appending(path: sessionFileName(processID: getpid()))
     }()
+
+    nonisolated static let sessionDirectoryURL: URL =
+        URL.applicationSupportDirectory.appending(path: "Commit+/LocalData/ActionAudit", directoryHint: .isDirectory)
+
+    nonisolated static func sessionFileName(processID: pid_t) -> String {
+        "session-\(processID).sqlite"
+    }
+
+    /// Removes session files left by Commit+ processes that are no longer running, such as after
+    /// a crash. Files of running processes, including other Commit+ instances, are kept.
+    nonisolated static func removeStaleSessionFiles(
+        in directory: URL,
+        currentProcessID: pid_t = getpid(),
+        isProcessRunning: (pid_t) -> Bool = { kill($0, 0) == 0 || errno == EPERM }
+    ) {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return }
+        for name in names where name.hasPrefix("session-") {
+            let digits = name.dropFirst("session-".count).prefix { $0.isNumber }
+            guard let processID = pid_t(digits), processID != currentProcessID,
+                  !isProcessRunning(processID) else { continue }
+            try? FileManager.default.removeItem(at: directory.appending(path: name))
+        }
+    }
 
     static let maximumRecordsPerRepository = 1_000
 
@@ -351,25 +376,19 @@ actor RepositoryActionAuditStore {
         let bounded = Self.bounded(record.output)
         let summary = RepositoryActionAudit.summary(output: bounded.text, status: record.status, command: record.command)
         do {
-            let db = try database()
-            try execute(db, """
-                INSERT INTO audit_entries (repository_path, title, origin, command, summary, output,
-                    output_truncated, status, finished_at, duration)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """, [
-                    .text(record.repositoryPath), .text(record.title), .text(record.origin.rawValue),
-                    .text(record.command), .text(summary), .text(bounded.text),
-                    .integer(bounded.isTruncated ? 1 : 0), .text(record.status.rawValue),
-                    .real(record.finishedAt.timeIntervalSince1970), .real(record.duration)
-                ])
-            try execute(db, """
-                DELETE FROM audit_entries WHERE repository_path = ? AND id <= (
-                    SELECT id FROM audit_entries WHERE repository_path = ? ORDER BY id DESC LIMIT 1 OFFSET ?)
-                """, [.text(record.repositoryPath), .text(record.repositoryPath),
-                      .integer(Int64(Self.maximumRecordsPerRepository))])
+            try insert(record, summary: summary, output: bounded)
         } catch {
-            // Auditing must never interfere with Git operations.
-            return
+            // SQLite refuses writes once the open file was deleted from disk. Start a fresh
+            // session file instead of silently dropping every later record.
+            guard connection != nil, !FileManager.default.fileExists(atPath: url.path) else { return }
+            sqlite3_close(connection)
+            connection = nil
+            do {
+                try insert(record, summary: summary, output: bounded)
+            } catch {
+                // Auditing must never interfere with Git operations.
+                return
+            }
         }
         guard postsNotifications else { return }
         NotificationCenter.default.post(
@@ -377,6 +396,29 @@ actor RepositoryActionAuditStore {
             object: nil,
             userInfo: ["repositoryPath": record.repositoryPath]
         )
+    }
+
+    private func insert(
+        _ record: RepositoryActionAuditRecord,
+        summary: String,
+        output bounded: (text: String, isTruncated: Bool)
+    ) throws {
+        let db = try database()
+        try execute(db, """
+            INSERT INTO audit_entries (repository_path, title, origin, command, summary, output,
+                output_truncated, status, finished_at, duration)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """, [
+                .text(record.repositoryPath), .text(record.title), .text(record.origin.rawValue),
+                .text(record.command), .text(summary), .text(bounded.text),
+                .integer(bounded.isTruncated ? 1 : 0), .text(record.status.rawValue),
+                .real(record.finishedAt.timeIntervalSince1970), .real(record.duration)
+            ])
+        try execute(db, """
+            DELETE FROM audit_entries WHERE repository_path = ? AND id <= (
+                SELECT id FROM audit_entries WHERE repository_path = ? ORDER BY id DESC LIMIT 1 OFFSET ?)
+            """, [.text(record.repositoryPath), .text(record.repositoryPath),
+                  .integer(Int64(Self.maximumRecordsPerRepository))])
     }
 
     /// Ends one repository's session when its last window closes. Never opens the database, so
@@ -452,6 +494,7 @@ actor RepositoryActionAuditStore {
         guard !Self.isTerminated else { throw failure("The action audit session has ended.") }
         // A file left by a previous run (for example after a crash) belongs to another session.
         Self.removeSessionFile(at: url)
+        Self.removeStaleSessionFiles(in: url.deletingLastPathComponent())
         try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         var opened: OpaquePointer?
         let status = sqlite3_open(url.path, &opened)

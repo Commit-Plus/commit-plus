@@ -967,3 +967,10 @@ Read more: https://nextjs.org/docs/app/api-reference/components/image#loading[3
  GET /blog [32m200[39m in 95ms[2m (next.js: 11ms, application-code: 84ms)[22m
  GET /blog/pro-lifetime-license [32m200[39m in 55ms[2m (next.js: 17ms, generate-params: 6ms, application-code: 38ms)[22m
  GET /blog [32m200[39m in 60ms[2m (next.js: 5ms, application-code: 54ms)[22m
+[32m[1m✓[22m[39m Compiled in 0ms
+ GET /blog [32m200[39m in 402ms[2m (next.js: 14ms, application-code: 387ms)[22m
+ GET /blog [32m200[39m in 305ms[2m (next.js: 5ms, application-code: 300ms)[22m
+ GET /blog [32m200[39m in 201ms[2m (next.js: 9ms, application-code: 192ms)[22m
+ GET /blog [32m200[39m in 71ms[2m (next.js: 1325µs, application-code: 70ms)[22m
+ GET /blog [32m200[39m in 114ms[2m (next.js: 7ms, application-code: 107ms)[22m
+ GET /blog [32m200[39m in 37ms[2m (next.js: 1590µs, application-code: 35ms)[22m
