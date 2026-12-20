@@ -328,7 +328,8 @@ extension GitStatusService {
         ).trimmingCharacters(in: .whitespacesAndNewlines)
         let workingTreeStatus = try await runGit(
             arguments: ["status", "--porcelain"],
-            in: checkoutURL
+            in: checkoutURL,
+            environment: Self.statusReadEnvironment
         )
         let state = entry.state == .clean && !workingTreeStatus.isEmpty
             ? GitSubmoduleState.modified

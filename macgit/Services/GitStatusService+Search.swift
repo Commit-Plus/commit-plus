@@ -134,7 +134,8 @@ extension GitStatusService {
         
         let statusOutput = (try? await runGit(
             arguments: ["status", "--short"],
-            in: repositoryURL
+            in: repositoryURL,
+            environment: Self.statusReadEnvironment
         )) ?? ""
         
         var statusMap: [String: String] = [:]

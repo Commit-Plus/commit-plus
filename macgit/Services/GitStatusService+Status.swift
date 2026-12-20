@@ -30,7 +30,9 @@ extension GitStatusService {
             executableURL: URL(fileURLWithPath: "/bin/zsh"),
             arguments: ["-o", "pipefail", "-c", script, "macgit-status-count", context.executable],
             in: repositoryURL,
-            environment: context.environment
+            // A read-only count must not take index.lock to refresh stat data: the periodic
+            // refresh would otherwise make concurrent git commands (agents, terminals) fail.
+            environment: context.environment.merging(["GIT_OPTIONAL_LOCKS": "0"]) { _, new in new }
         )
         let text = output.flatMap { String(data: $0, encoding: .utf8) }?
             .trimmingCharacters(in: .whitespacesAndNewlines)

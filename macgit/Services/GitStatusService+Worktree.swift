@@ -88,7 +88,11 @@ extension GitStatusService {
     }
 
     func dirtyCount(in worktreePath: URL) async -> Int {
-        guard let output = try? await runGit(arguments: ["status", "--porcelain"], in: worktreePath) else {
+        guard let output = try? await runGit(
+            arguments: ["status", "--porcelain"],
+            in: worktreePath,
+            environment: Self.statusReadEnvironment
+        ) else {
             return -1
         }
 
