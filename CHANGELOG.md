@@ -2,30 +2,24 @@
 
 Changes in the latest Commit+ release compared with the previous release.
 
-## v1.1.30
+## v1.1.31
 
-Changes since `v1.1.29`.
+Changes since `v1.1.30`.
 
 ### Added
 
-- **Commit+ Pro Lifetime** — Buy Pro once and unlock its features on up to 3 Macs with a license key, without a Commit+ account or subscription. Enter or remove the key in Settings → License. The license covers every Pro feature that runs on your Mac; Commit+ Cloud sync is not included.
-- **Claude CLI and Codex CLI as AI providers** — Generate commit messages and use Repository AI through the Claude Code or Codex command-line tools already installed and signed in on your Mac, and pick the model each one uses in Settings → AI.
-- **Streaming Repository AI answers with Claude CLI** — Reviews, comparisons and free-form questions appear while they are written.
-- **Always show the repository tab bar** — A new option in Settings → Sidebar & Tabs keeps the tab bar visible even with a single repository open.
-
-### Changed
-
-- **AI features no longer need Pro** — Commit message generation, Repository AI chat and actions, AI conflict resolution and your own API keys are available on every plan.
-- **Commit+ AI is removed** — AI runs on device with Apple Intelligence, on your own API key or connected account, or through Claude CLI or Codex CLI. A saved Commit+ AI selection switches to Apple Intelligence.
-- **Plan access is built into the app** — Which features need Pro no longer depends on a setting downloaded at launch, so it also works offline.
+- **Checkpoints for coding agents** — Commit+ automatically snapshots your working tree, including staged changes and new files, whenever files change outside the app, for example while Claude Code, Codex or Cursor edits your code. Open **Repository → Show Checkpoints** to see what changed at each point and restore one file or the whole working tree, then undo the restore if needed. Create a named checkpoint before a big task with **Repository → Create Checkpoint…** (`Cmd+Shift+K`). Checkpoints never move `HEAD`, create commits or get pushed. They are free in every repository; automatic checkpoints are kept for 6 hours on Free and 3 days on Pro, and named ones until you delete them.
+- **HTTPS certificate verification per remote** — Repository Settings → Advanced shows whether Git verifies the HTTPS certificate of each remote's fetch and push server. You can turn verification off for one server in one repository, for example a self-hosted server with a self-signed certificate, after a warning, and turn it back on at any time.
 
 ### Improved
 
-- **Smoother scrolling** — Scrolling the history graph, the changed files and the diff in the commit details no longer makes the whole window lay out again on every frame.
-- **Welcome screen** — Open, Clone and Create Repository stay on one row whenever they fit, and the repository sort and filter menu uses a filter icon.
+- **Works alongside agents and other Git tools** — Commit+ no longer locks the Git index while it refreshes status in the background, so agents, editors and terminal commands no longer fail with `index.lock` errors while Commit+ is open.
+- **Fewer keychain password prompts** — Saved tokens, API keys and license keys move to the app's own keychain the first time they are read, so updates no longer ask for your keychain password once per item.
+- **Faster filtering** — Filtering the repository list, Git LFS files, branch comparison files and the reflog waits until you pause typing, so long lists stay responsive.
 
 ### Fixed
 
-- **File folders in commit and pull request file lists** — The folder shown under each file name is the file's folder in the repository again, not an unrelated path on your Mac.
+- **System appearance** — Switching the appearance back to System now updates every open window immediately.
+- **Background activity log** — The Audit list in background activity records Git actions again when more than one copy of Commit+ has been open.
 
-[Compare v1.1.29 to v1.1.30](https://github.com/Commit-Plus/commit-plus/compare/v1.1.29...v1.1.30)
+[Compare v1.1.30 to v1.1.31](https://github.com/Commit-Plus/commit-plus/compare/v1.1.30...v1.1.31)
