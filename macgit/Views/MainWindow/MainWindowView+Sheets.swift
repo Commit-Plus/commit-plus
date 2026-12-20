@@ -16,7 +16,50 @@
 
 import SwiftUI
 
+struct CheckpointWindowCommandsModifier<SheetContent: View>: ViewModifier {
+    let windowContext: RepositoryWindowContext
+    let isBlocked: Bool
+    @Binding var showingCreateSheet: Bool
+    let onShowCheckpoints: () -> Void
+    @ViewBuilder let sheetContent: () -> SheetContent
+
+    func body(content: Content) -> some View {
+        content
+            .replacingSheet(isPresented: $showingCreateSheet, content: sheetContent)
+            .onReceive(NotificationCenter.default.publisher(for: .createWorkingTreeCheckpoint)) { notification in
+                guard windowContext.owns(notification), !isBlocked else { return }
+                showingCreateSheet = true
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .showWorkingTreeCheckpoints)) { notification in
+                guard windowContext.owns(notification) else { return }
+                onShowCheckpoints()
+            }
+    }
+}
+
 extension MainWindowView {
+    @ViewBuilder
+    var createCheckpointSheet: some View {
+        CreateCheckpointSheet(
+            repositoryName: repositoryURL.lastPathComponent
+        ) { label in
+            let controller = checkpointController
+                ?? RepositoryCheckpointControllerRegistry.shared.existingController(for: repositoryURL)
+            if let controller {
+                let created = try await controller.createManualCheckpoint(label: label)
+                syncState.showInfo("Created checkpoint \(created.displayTitle).")
+            } else {
+                _ = try await GitStatusService.shared.captureCheckpoint(
+                    in: repositoryURL,
+                    trigger: .manual,
+                    label: label,
+                    deduplicate: false
+                )
+                syncState.showInfo("Created checkpoint.")
+            }
+        }
+    }
+
     @ViewBuilder
     var commitSheet: some View {
         CommitSheetView(

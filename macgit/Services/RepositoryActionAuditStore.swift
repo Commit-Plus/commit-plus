@@ -62,6 +62,8 @@ extension Notification.Name {
 nonisolated enum RepositoryActionAudit {
     /// Automatic work wraps its Git calls in `$origin.withValue(.system)`.
     @TaskLocal static var origin: RepositoryActionAuditOrigin = .user
+    /// Internal plumbing (such as working-tree checkpoint capture) suppresses audit recording.
+    @TaskLocal static var isSuppressed: Bool = false
 
     static let outputByteLimit = 64 * 1024
     static let summaryCharacterLimit = 140
@@ -76,8 +78,8 @@ nonisolated enum RepositoryActionAudit {
 
     private static let alwaysAuditable: Set<String> = [
         "fetch", "pull", "push", "commit", "merge", "rebase", "reset", "revert", "cherry-pick",
-        "add", "rm", "mv", "restore", "clean", "am", "clone", "init", "update-ref", "subtree",
-        "switch", "checkout", "gc", "update-index"
+        "add", "rm", "mv", "restore", "read-tree", "clean", "am", "clone", "init", "update-ref",
+        "subtree", "switch", "checkout", "gc", "update-index"
     ]
 
     static func isAuditable(arguments: [String]) -> Bool {
@@ -123,6 +125,34 @@ nonisolated enum RepositoryActionAudit {
             return isConfigWrite(rest)
         default:
             return false
+        }
+    }
+
+    /// Subcommands that can write files in the working tree. `fetch`, `push`, ref, config and
+    /// object-only commands are excluded so they never hide external working-tree changes from
+    /// automatic checkpoints.
+    private static let workingTreeWriters: Set<String> = [
+        "pull", "merge", "rebase", "reset", "revert", "cherry-pick", "rm", "mv", "restore", "clean",
+        "am", "switch", "checkout", "checkout-index", "read-tree", "stash", "apply", "submodule", "lfs",
+        "worktree", "commit"
+    ]
+
+    /// Whether a mutating command may change files in the working tree.
+    static func mayWriteWorkingTree(arguments: [String]) -> Bool {
+        guard isAuditable(arguments: arguments),
+              let (subcommand, rest) = commandParts(arguments),
+              workingTreeWriters.contains(subcommand) else { return false }
+        switch subcommand {
+        case "apply":
+            return !rest.contains("--cached")
+        case "read-tree":
+            return rest.contains("-u")
+        case "reset":
+            return rest.contains("--hard") || rest.contains("--merge") || rest.contains("--keep")
+        case "lfs":
+            return ["pull", "checkout", "migrate"].contains(positionalArguments(rest).first ?? "")
+        default:
+            return true
         }
     }
 

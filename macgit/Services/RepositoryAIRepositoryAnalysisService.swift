@@ -105,7 +105,7 @@ extension GitStatusService: RepositoryAIRepositoryAnalysisServicing {
         switch search.scope {
         case .currentBranch: arguments.append("HEAD")
         case .localBranches: arguments.append("--branches")
-        case .allReferences: arguments.append("--all")
+        case .allReferences: arguments.append(contentsOf: GitStatusService.allRefsExcludingCheckpoints)
         }
         if let path = search.path { arguments.append(contentsOf: ["--", path]) }
         let output = try await runGit(arguments: arguments, in: repositoryURL)

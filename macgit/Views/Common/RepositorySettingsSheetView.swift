@@ -97,6 +97,10 @@ struct RepositorySettingsSheetView: View {
     @State private var pendingSSLDisableEndpoint: RemoteSSLVerificationEndpoint?
     @State private var isUpdatingSSLVerification = false
     @State private var sslVerificationError: String?
+    @State private var initialCheckpointAutomaticOverride: Bool?
+    @State private var checkpointAutomaticOverride: Bool?
+    @AppStorage(WorkingTreeCheckpointSettings.automaticEnabledKey)
+    private var globalAutomaticCheckpointsEnabled = true
 
     var body: some View {
         VStack(spacing: 0) {
@@ -230,6 +234,18 @@ struct RepositorySettingsSheetView: View {
             if (gitFlowConfiguration != initialGitFlowConfiguration || hasInvalidGitFlowConfiguration),
                await onSaveGitFlowConfiguration(gitFlowConfiguration.normalized()) == false {
                 return
+            }
+            if checkpointAutomaticOverride != initialCheckpointAutomaticOverride {
+                try? await GitStatusService.shared.setCheckpointAutomaticOverride(
+                    checkpointAutomaticOverride,
+                    in: repositoryURL
+                )
+                await MainActor.run {
+                    NotificationCenter.default.post(
+                        name: .workingTreeCheckpointSettingsDidChange,
+                        object: nil
+                    )
+                }
             }
             await MainActor.run {
                 onSave(draft.resolvedSettings)
@@ -433,6 +449,18 @@ struct RepositorySettingsSheetView: View {
                 Toggle("Skip protected branch commit warnings", isOn: binding(\.skipProtectedBranchCommitWarnings))
                     .help("Skip local commit warnings for this repository. Remote branch protection still applies when pushing.")
                 Toggle("Confirm destructive stash actions", isOn: binding(\.confirmDestructiveStashActions))
+            }
+
+            Section {
+                Picker("Automatic checkpoints", selection: $checkpointAutomaticOverride) {
+                    Text(globalOptionTitle(value: globalAutomaticCheckpointsEnabled)).tag(Bool?.none)
+                    Text("On").tag(Bool?.some(true))
+                    Text("Off").tag(Bool?.some(false))
+                }
+            } header: {
+                Text("Working-Tree Checkpoints")
+            } footer: {
+                Text("Stored in this repository’s local Git config (commitplus.checkpoints.automatic) on this Mac and never synced. Pruned checkpoint objects are reclaimed by Git’s normal garbage collection. Turn this off if you run git push --mirror on the main worktree outside Commit+.")
             }
 
             userInformationSection
@@ -849,6 +877,7 @@ struct RepositorySettingsSheetView: View {
 
         let localUser = await GitStatusService.shared.gitUserConfiguration(in: repositoryURL, scope: .local)
         let globalUser = await GitStatusService.shared.gitUserConfiguration(in: repositoryURL, scope: .global)
+        let loadedCheckpointOverride = await GitStatusService.shared.checkpointAutomaticOverride(in: repositoryURL)
         var settings = initialSettings
         settings.useGlobalUserSettings = localUser == nil
         settings.userName = (settings.useGlobalUserSettings ? globalUser?.name : localUser?.name) ?? ""
@@ -860,6 +889,8 @@ struct RepositorySettingsSheetView: View {
             remoteURLs = urls
             remotePushURLs = pushURLs
             selectedRemoteName = loadedRemotesValue.first ?? ""
+            initialCheckpointAutomaticOverride = loadedCheckpointOverride
+            checkpointAutomaticOverride = loadedCheckpointOverride
             draft = RepositorySettingsDraft(
                 settings: settings,
                 remotes: loadedRemotesValue,

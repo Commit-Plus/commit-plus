@@ -54,6 +54,9 @@ struct GitFileUndoSnapshotStore {
     }
 
     func restore(snapshotID: UUID, in repositoryURL: URL) throws {
+        GitStatusService.shared.beginDirectWorkingTreeMutation(in: repositoryURL)
+        defer { GitStatusService.shared.endDirectWorkingTreeMutation(in: repositoryURL) }
+
         let data = try Data(contentsOf: manifestURL(snapshotID, in: repositoryURL))
         let snapshot = try JSONDecoder().decode(GitFileUndoSnapshot.self, from: data)
         let snapshotDirectory = try snapshotDirectory(snapshotID, in: repositoryURL)

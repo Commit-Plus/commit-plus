@@ -267,6 +267,65 @@ nonisolated private final class GitProcessExecution: @unchecked Sendable {
     }
 }
 
+/// Tracks Commit+-initiated working-tree mutations per worktree so automatic checkpoint
+/// watchers can suppress FSEvents triggered by Commit+ itself.
+nonisolated final class GitWorktreeMutationTracker: @unchecked Sendable {
+    static let defaultGraceWindow: TimeInterval = 2.0
+
+    private struct WorktreeState {
+        var inFlightCount: Int = 0
+        var lastMutationEnd: Date?
+    }
+
+    private let lock = NSLock()
+    private var states: [String: WorktreeState] = [:]
+
+    static func normalizedKey(for directory: URL) -> String {
+        directory.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    func beginMutation(in directory: URL) {
+        let key = Self.normalizedKey(for: directory)
+        lock.withLock {
+            states[key, default: WorktreeState()].inFlightCount += 1
+        }
+    }
+
+    func endMutation(in directory: URL, at date: Date = Date()) {
+        let key = Self.normalizedKey(for: directory)
+        lock.withLock {
+            var state = states[key, default: WorktreeState()]
+            state.inFlightCount = max(0, state.inFlightCount - 1)
+            state.lastMutationEnd = date
+            states[key] = state
+        }
+    }
+
+    func recordDirectMutation(in directory: URL, at date: Date = Date()) {
+        let key = Self.normalizedKey(for: directory)
+        lock.withLock {
+            var state = states[key, default: WorktreeState()]
+            state.lastMutationEnd = date
+            states[key] = state
+        }
+    }
+
+    func isAppOriginated(
+        in directory: URL,
+        at date: Date = Date(),
+        graceWindow: TimeInterval = defaultGraceWindow
+    ) -> Bool {
+        let key = Self.normalizedKey(for: directory)
+        return lock.withLock {
+            guard let state = states[key] else { return false }
+            if state.inFlightCount > 0 { return true }
+            guard let lastEnd = state.lastMutationEnd else { return false }
+            let elapsed = date.timeIntervalSince(lastEnd)
+            return elapsed >= 0 && elapsed <= graceWindow
+        }
+    }
+}
+
 actor GitStatusService {
     static let shared = GitStatusService()
 
@@ -277,6 +336,7 @@ actor GitStatusService {
     let runtimeManager: GitRuntimeManager
     let lfsRuntime: GitLFSRuntime
     let branchListCache = BranchListCache()
+    nonisolated let mutationTracker = GitWorktreeMutationTracker()
     var lfsMutations = Set<String>()
     private var gitCorePaths: [String: Task<String, Error>] = [:]
     // Prevent two selected-patch operations from interleaving across windows for the same checkout.
@@ -448,6 +508,10 @@ actor GitStatusService {
         }
 
         let startedAt = Date.now
+        let tracksMutation = !RepositoryActionAudit.isSuppressed
+            && RepositoryActionAudit.mayWriteWorkingTree(arguments: arguments)
+        if tracksMutation { mutationTracker.beginMutation(in: directory) }
+        defer { if tracksMutation { mutationTracker.endMutation(in: directory) } }
         do {
             let context = try await gitExecutionContext(
                 requiresLFS: Self.requiresLFSRuntime(arguments: arguments), environment: environment
@@ -493,6 +557,10 @@ actor GitStatusService {
 
     func runGitRaw(arguments: [String], in directory: URL, environment: [String: String], outputByteLimit: Int? = nil, inputData: Data? = nil, successExitCodes: Set<Int32> = [0]) async throws -> Data {
         let startedAt = Date()
+        let tracksMutation = !RepositoryActionAudit.isSuppressed
+            && RepositoryActionAudit.mayWriteWorkingTree(arguments: arguments)
+        if tracksMutation { mutationTracker.beginMutation(in: directory) }
+        defer { if tracksMutation { mutationTracker.endMutation(in: directory) } }
         do {
             let context = try await gitExecutionContext(
                 requiresLFS: Self.requiresLFSRuntime(arguments: arguments), environment: environment
@@ -529,6 +597,26 @@ actor GitStatusService {
         }
     }
 
+    nonisolated func recordDirectWorkingTreeMutation(in directory: URL, at date: Date = Date()) {
+        mutationTracker.recordDirectMutation(in: directory, at: date)
+    }
+
+    nonisolated func beginDirectWorkingTreeMutation(in directory: URL) {
+        mutationTracker.beginMutation(in: directory)
+    }
+
+    nonisolated func endDirectWorkingTreeMutation(in directory: URL, at date: Date = Date()) {
+        mutationTracker.endMutation(in: directory, at: date)
+    }
+
+    nonisolated func isWorkingTreeMutationAppOriginated(
+        in directory: URL,
+        at date: Date = Date(),
+        graceWindow: TimeInterval = GitWorktreeMutationTracker.defaultGraceWindow
+    ) -> Bool {
+        mutationTracker.isAppOriginated(in: directory, at: date, graceWindow: graceWindow)
+    }
+
     /// Records a finished mutating command in the session action audit. Read-only queries
     /// return before doing any work, and audit failures never affect the Git call.
     private func recordAudit(
@@ -556,7 +644,8 @@ actor GitStatusService {
         error: Error?,
         store: RepositoryActionAuditStore = .shared
     ) async {
-        guard RepositoryActionAudit.isAuditable(arguments: arguments) else { return }
+        guard !RepositoryActionAudit.isSuppressed,
+              RepositoryActionAudit.isAuditable(arguments: arguments) else { return }
         let status: RepositoryActionAuditStatus
         let output: String
         if let error {

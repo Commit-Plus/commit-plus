@@ -59,6 +59,10 @@ Or download the signed and notarized `.dmg` from the [latest release](https://gi
 - **Compare files and folders**: Compare a path in your working tree or a revision against any commit, branch, or tag.
 - **Compare branches**: Inspect changed files, unique commits, merge bases, and ahead/behind counts using merge-base or tip-to-tip comparisons.
 
+### Checkpoints: A Safety Net for AI Agents
+
+Let a coding agent edit your repository without fear of losing work. While a repository is open, Commit+ automatically captures checkpoints of your working tree as files change, including untracked files and staged changes, and you can create named checkpoints with `Shift+Cmd+K`. Browse the timeline, compare any checkpoint with your current files, and restore everything or only the files you pick, with a safety checkpoint and undo for every restore. Checkpoints never touch branches, history, or remotes, and stay on your Mac. See [Checkpoints](https://docs.commitplus.app/features/checkpoints).
+
 ### Selective Apply & Revert
 
 Bring back only the changes you need from any commit — or reverse them — by file, hunk, or selected lines. Commit+ previews the patch, detects stale state, and provides visual conflict resolution when changes do not apply cleanly.

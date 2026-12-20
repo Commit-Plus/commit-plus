@@ -147,6 +147,7 @@ struct MainWindowView: View {
     @State var tagStartPoint: TagStartPoint?
     @State var showingMergeSheet = false
     @State var showingStashSheet = false
+    @State var showingCreateCheckpointSheet = false
     @State var showingCheckoutConfirmation = false
     @State var branchToCheckout: String = ""
     @State private var pendingHistoryCheckout: RepositorySheetRequest<String>?
@@ -195,6 +196,8 @@ struct MainWindowView: View {
     @State private var referenceDiffTitle: String?
     @State private var isOpeningReferenceDiff = false
     @State private var branchComparisonWindow = BranchComparisonWindowController()
+    @State private var checkpointsWindow = CheckpointsWindowController()
+    @State var checkpointController: RepositoryCheckpointController?
     @State private var pullPreselectedBranch: String? = nil
     @State var showingSearchModal = false
     @State private var repositorySettingsWindow = RepositorySettingsWindowController()
@@ -726,6 +729,13 @@ struct MainWindowView: View {
             .onReceive(NotificationCenter.default.publisher(for: .advancedClearSessionCaches)) { _ in
                 pullRequestController.clearSessionCaches()
             }
+            .modifier(CheckpointWindowCommandsModifier(
+                windowContext: windowContext,
+                isBlocked: operationProgress.activeOperation != nil,
+                showingCreateSheet: $showingCreateCheckpointSheet,
+                onShowCheckpoints: openCheckpointsWindow,
+                sheetContent: { createCheckpointSheet }
+            ))
     }
 
     private var mainLayout: some View {
@@ -944,6 +954,9 @@ struct MainWindowView: View {
                 )
             }
             windowContext.attachUndoManager(undoManager, syncState: syncState, for: repositoryURL)
+            let retainedCheckpointController = RepositoryCheckpointControllerRegistry.shared.retainController(for: repositoryURL)
+            checkpointController = retainedCheckpointController
+            windowContext.checkpointController = retainedCheckpointController
             operationProgress.waitBeforeBackgroundOperation = { [weak syncState] in
                 await syncState?.waitForAutomaticFetchToFinish()
             }
@@ -958,6 +971,7 @@ struct MainWindowView: View {
             appActivationSyncTask = nil
             repositorySettingsWindow.close()
             branchComparisonWindow.close()
+            checkpointsWindow.close()
             createPullRequestWindow.close()
             isPromotionHostVisible = false
             if promotionPresentation != nil {
@@ -970,6 +984,13 @@ struct MainWindowView: View {
             )
             repositoryAIChatController.windowWillClose()
             OpenRepositoryRegistry.shared.unregister(repositoryURL)
+            if windowContext.checkpointController === checkpointController {
+                windowContext.checkpointController = nil
+            }
+            if checkpointController != nil {
+                checkpointController = nil
+                RepositoryCheckpointControllerRegistry.shared.releaseController(for: repositoryURL)
+            }
             if !OpenRepositoryRegistry.shared.isOpen(repositoryURL) {
                 let repositoryPath = repositoryURL.standardizedFileURL.path
                 Task { await RepositoryActionAuditStore.shared.clear(repositoryPath: repositoryPath) }
@@ -978,6 +999,21 @@ struct MainWindowView: View {
             syncState.stopBackgroundSync()
             operationProgress.cancelAllBackground()
         }
+    }
+
+    private func openCheckpointsWindow() {
+        let controller = checkpointController
+            ?? RepositoryCheckpointControllerRegistry.shared.retainController(for: repositoryURL)
+        if checkpointController == nil {
+            checkpointController = controller
+            windowContext.checkpointController = controller
+        }
+        checkpointsWindow.show(
+            controller: controller,
+            undoManager: undoManager,
+            syncState: syncState,
+            performGitUndo: { handleGitUndoMenuAction(.undo) }
+        )
     }
 
     private func presentPromotionIfAvailable() async {

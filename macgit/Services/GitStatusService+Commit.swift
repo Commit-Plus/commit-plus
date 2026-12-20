@@ -212,7 +212,7 @@ extension GitStatusService {
     func commitHistory(allBranches: Bool, limit: Int, skip: Int = 0, in repositoryURL: URL) async -> [Commit] {
         var arguments = ["log", "--topo-order"]
         if allBranches {
-            arguments.append("--all")
+            arguments.append(contentsOf: Self.allRefsExcludingCheckpoints)
         }
         arguments.append(contentsOf: [
             "--format=%H%x00%P%x00%s%x00%an%x00%ae%x00%ad%x00%D",
@@ -464,7 +464,7 @@ extension GitStatusService {
     ) -> [String] {
         var arguments = ["log", "--topo-order"]
         if allBranches {
-            arguments.append("--all")
+            arguments.append(contentsOf: Self.allRefsExcludingCheckpoints)
         } else if let branch {
             arguments.append(branch)
         }

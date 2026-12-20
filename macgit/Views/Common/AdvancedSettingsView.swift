@@ -26,6 +26,8 @@ struct AdvancedSettingsView: View {
     @ObservedObject private var settings = AdvancedSettingsStore.shared
     @ObservedObject private var integrations = IntegrationSettingsStore.shared
     @ObservedObject private var recentRepositories = RecentRepositoriesStore.shared
+    @AppStorage(WorkingTreeCheckpointSettings.automaticEnabledKey)
+    private var automaticCheckpointsEnabled = true
 
     @State private var statusMessage: String?
     @State private var errorMessage: String?
@@ -100,6 +102,27 @@ struct AdvancedSettingsView: View {
                 Label("Performance & Cache", systemImage: "gauge.with.dots.needle.67percent")
             } footer: {
                 Text("Balanced is recommended. Clearing session caches refreshes branch, history, and pull request data without changing repository files.")
+            }
+
+            Section {
+                SettingsToggleRow(
+                    title: "Automatic working-tree checkpoints",
+                    detail: "Capture point-in-time snapshots of uncommitted changes made outside Commit+ while a repository window is open. Stored locally on this Mac and never synced.",
+                    isOn: $automaticCheckpointsEnabled
+                )
+                .onChange(of: automaticCheckpointsEnabled) { _, _ in
+                    NotificationCenter.default.post(
+                        name: .workingTreeCheckpointSettingsDidChange,
+                        object: nil
+                    )
+                }
+            } header: {
+                Label("Working-Tree Checkpoints", systemImage: "clock.arrow.circlepath")
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Checkpoints are stored as Git objects under refs/worktree/commit-plus/checkpoints/. Automatic checkpoints are pruned by count and age; Git’s normal garbage collection reclaims disk space from pruned objects. Manual checkpoints remain available when automatic checkpoints are off.")
+                    Text("Ordinary branch pushes never send checkpoints. If you run git push --mirror outside Commit+, Git includes the main worktree’s refs/worktree/ refs; turn automatic checkpoints off per repository in Repository Settings if you mirror-push.")
+                }
             }
 
             Section {
@@ -314,6 +337,7 @@ struct AdvancedSettingsView: View {
         appState.restoreLocalOnlyPreferences()
         integrations.restoreDefaults()
         settings.restoreDefaults()
+        WorkingTreeCheckpointSettings.restoreDefaults()
         showStatus("Local app settings restored.")
     }
 

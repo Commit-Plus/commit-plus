@@ -42,3 +42,56 @@ final class GitUndoSnapshotRegistry: @unchecked Sendable {
         }
     }
 }
+
+/// Tracks working-tree checkpoint refs currently referenced by any window's undo/redo stack
+/// so automatic retention pruning never deletes a checkpoint needed for undo or redo.
+nonisolated final class GitUndoCheckpointRegistry: @unchecked Sendable {
+    static let shared = GitUndoCheckpointRegistry()
+
+    private let lock = NSLock()
+    private var countsByRepository: [String: [String: Int]] = [:]
+
+    private static func key(for repositoryURL: URL) -> String {
+        repositoryURL.resolvingSymlinksInPath().standardizedFileURL.path
+    }
+
+    func register(_ refs: Set<String>, for repositoryURL: URL) {
+        guard !refs.isEmpty else { return }
+        let repoKey = Self.key(for: repositoryURL)
+        lock.withLock {
+            var counts = countsByRepository[repoKey, default: [:]]
+            for ref in refs {
+                counts[ref, default: 0] += 1
+            }
+            countsByRepository[repoKey] = counts
+        }
+    }
+
+    func unregister(_ refs: Set<String>, for repositoryURL: URL) {
+        guard !refs.isEmpty else { return }
+        let repoKey = Self.key(for: repositoryURL)
+        lock.withLock {
+            guard var counts = countsByRepository[repoKey] else { return }
+            for ref in refs {
+                guard let current = counts[ref] else { continue }
+                if current <= 1 {
+                    counts.removeValue(forKey: ref)
+                } else {
+                    counts[ref] = current - 1
+                }
+            }
+            if counts.isEmpty {
+                countsByRepository.removeValue(forKey: repoKey)
+            } else {
+                countsByRepository[repoKey] = counts
+            }
+        }
+    }
+
+    func protectedRefs(for repositoryURL: URL) -> Set<String> {
+        let repoKey = Self.key(for: repositoryURL)
+        return lock.withLock {
+            Set(countsByRepository[repoKey]?.keys ?? Dictionary<String, Int>().keys)
+        }
+    }
+}

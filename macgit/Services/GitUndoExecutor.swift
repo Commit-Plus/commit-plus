@@ -323,6 +323,14 @@ struct GitUndoExecutor {
                 label: label,
                 repositoryURL: repositoryURL
             )
+        case .restoreCheckpoint(let targetRef, let scope, let restoreIndex, let expectedWorktreeTree):
+            _ = try await GitStatusService.shared.restoreCheckpoint(
+                targetRef: targetRef,
+                scope: scope,
+                restoreIndex: restoreIndex,
+                expectedWorktreeTree: expectedWorktreeTree,
+                in: repositoryURL
+            )
         }
     }
 

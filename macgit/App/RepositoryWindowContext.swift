@@ -24,6 +24,7 @@ final class RepositoryWindowContext {
     private static var pendingUndoEntries: [URL: [GitUndoEntry]] = [:]
     weak var gitUndoManager: GitUndoManager?
     weak var syncState: SyncState?
+    weak var checkpointController: RepositoryCheckpointController?
     weak var window: NSWindow?
     var repositoryURL: URL? {
         didSet {
@@ -73,11 +74,11 @@ final class RepositoryWindowContext {
         }
     }
 
-    static func refreshRepository(at url: URL) async {
+    static func refreshRepository(at url: URL, force: Bool = false) async {
         let key = url.resolvingSymlinksInPath().standardizedFileURL
         for context in contexts.allObjects where
             context.repositoryURL?.resolvingSymlinksInPath().standardizedFileURL == key {
-            await context.syncState?.refresh(repositoryURL: url)
+            await context.syncState?.refresh(repositoryURL: url, force: force)
         }
     }
 

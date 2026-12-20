@@ -82,6 +82,12 @@ indirect enum GitUndoOperation: Equatable {
     case removeFiles(paths: [String])
     case removeGitFlowWorktree(path: URL, branch: String, expectedTip: String)
     case recreateGitFlowWorktree(path: URL, branch: String, baseTip: String, label: String?)
+    case restoreCheckpoint(
+        targetRef: String,
+        scope: WorkingTreeCheckpointRestoreScope,
+        restoreIndex: Bool,
+        expectedWorktreeTree: String?
+    )
 }
 
 private extension GitUndoOperation {
@@ -91,6 +97,17 @@ private extension GitUndoOperation {
             [id]
         case .sequence(let operations):
             operations.reduce(into: Set<UUID>()) { $0.formUnion($1.fileSnapshotIDs) }
+        default:
+            []
+        }
+    }
+
+    var checkpointRefs: Set<String> {
+        switch self {
+        case .restoreCheckpoint(let targetRef, _, _, _):
+            [targetRef]
+        case .sequence(let operations):
+            operations.reduce(into: Set<String>()) { $0.formUnion($1.checkpointRefs) }
         default:
             []
         }
@@ -200,6 +217,39 @@ enum GitUndoEntryFactory {
         )
     }
 
+    static func restoreCheckpoint(
+        repositoryURL: URL,
+        result: WorkingTreeCheckpointRestoreResult
+    ) -> GitUndoEntry {
+        let entryLabel: String
+        switch result.scope {
+        case .all:
+            entryLabel = "Restore Checkpoint"
+        case .paths(let paths):
+            entryLabel = paths.count == 1
+                ? "Restore \((paths[0] as NSString).lastPathComponent) from Checkpoint"
+                : "Restore \(paths.count) files from Checkpoint"
+        }
+        return GitUndoEntry(
+            repositoryURL: repositoryURL,
+            label: entryLabel,
+            // Undo expects the files to still match what the restore wrote; redo expects them to
+            // match the state the undo brought back.
+            undoOperation: .restoreCheckpoint(
+                targetRef: result.beforeRestoreCheckpoint.ref,
+                scope: result.scope,
+                restoreIndex: result.restoredIndex,
+                expectedWorktreeTree: result.targetCheckpoint.worktreeTreeHash
+            ),
+            redoOperation: .restoreCheckpoint(
+                targetRef: result.targetCheckpoint.ref,
+                scope: result.scope,
+                restoreIndex: result.restoredIndex,
+                expectedWorktreeTree: result.beforeRestoreCheckpoint.worktreeTreeHash
+            )
+        )
+    }
+
     private static func normalized(_ paths: [String]) -> [String] {
         var seen: Set<String> = []
         var result: [String] = []
@@ -256,6 +306,8 @@ final class GitUndoManager: ObservableObject {
 
     func register(_ entry: GitUndoEntry) {
         let discardedRedo = redoStack
+        let checkpointRefs = entry.undoOperation.checkpointRefs.union(entry.redoOperation.checkpointRefs)
+        GitUndoCheckpointRegistry.shared.register(checkpointRefs, for: entry.repositoryURL)
         undoStack.append(entry)
         redoStack.removeAll()
         trimUndoStack()
@@ -310,6 +362,9 @@ final class GitUndoManager: ObservableObject {
             let snapshotIDs = entry.undoOperation.fileSnapshotIDs
                 .union(entry.redoOperation.fileSnapshotIDs)
             discardEntry(entry, snapshotIDs.subtracting(retainedSnapshotIDs))
+            let checkpointRefs = entry.undoOperation.checkpointRefs
+                .union(entry.redoOperation.checkpointRefs)
+            GitUndoCheckpointRegistry.shared.unregister(checkpointRefs, for: entry.repositoryURL)
         }
     }
 

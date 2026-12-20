@@ -42,7 +42,7 @@ extension GitStatusService {
             "refs/tags",
         ], in: url)
         async let commitOutput = try? runGit(arguments: [
-            "log", "--all", "-n", "\(limit)", "--no-show-signature", "--format=%H%x1f%h%x1f%x1f%s%x1f%an%x1f%ae%x1f%ct",
+            "log", "--exclude=\(Self.checkpointRefPrefix)*", "--all", "-n", "\(limit)", "--no-show-signature", "--format=%H%x1f%h%x1f%x1f%s%x1f%an%x1f%ae%x1f%ct",
         ], in: url)
         // Symbolic refs such as origin/HEAD duplicate the branch they point to.
         let branches = Self.summaryItems(await branchOutput).filter { $0.symref.isEmpty }.prefix(limit).map {
@@ -67,8 +67,8 @@ extension GitStatusService {
 
     func repositoryInfo(in url: URL) async -> RepositoryInfo {
         async let status = repoPickerStatus(in: url)
-        async let count = try? runGit(arguments: ["rev-list", "--all", "--count"], in: url)
-        async let dates = try? runGit(arguments: ["log", "--all", "--format=%ct"], in: url)
+        async let count = try? runGit(arguments: ["rev-list"] + Self.allRefsExcludingCheckpoints + ["--count"], in: url)
+        async let dates = try? runGit(arguments: ["log"] + Self.allRefsExcludingCheckpoints + ["--format=%ct"], in: url)
         async let remoteDetails = try? repositoryBookmarkRemotes(in: url)
         let snapshot = await status
         let timestamps = await dates?.split(separator: "\n").compactMap { Double($0) } ?? []
@@ -102,7 +102,12 @@ extension GitStatusService {
         }
         _ = try await runGit(arguments: ["rev-parse", "--git-dir"], in: url)
         let head = try? await runGit(arguments: ["rev-parse", "--verify", "HEAD"], in: url)
-        let refs = try await runGit(arguments: ["for-each-ref", "--format=%(objectname)%09%(*objectname)"], in: url)
+        // Checkpoint refs change often and are not part of the history the statistics describe.
+        let refs = try await runGit(arguments: ["for-each-ref", "--format=%(refname)%09%(objectname)%09%(*objectname)"], in: url)
+            .split(separator: "\n")
+            .filter { !$0.hasPrefix(Self.checkpointRefPrefix) }
+            .map { $0.split(separator: "\t", omittingEmptySubsequences: false).dropFirst().joined(separator: "\t") }
+            .joined(separator: "\n")
         // Names and the checked-out branch do not change the aggregate. Include
         // peeled tag targets so switching to an existing tag also reuses it.
         let tips = Set((refs + "\n" + (head ?? "")).split(whereSeparator: { $0.isWhitespace }).map(String.init)).sorted()
@@ -117,7 +122,7 @@ extension GitStatusService {
         let fingerprint = SHA256.hash(data: Data(fingerprintData.utf8)).map { String(format: "%02x", $0) }.joined()
         var result = RepositoryStatistics()
         if !tips.isEmpty {
-            let log = try await runGit(arguments: ["log", "--all", "--format=%at%x09%an%x09%ae", "--no-show-signature"], in: url)
+            let log = try await runGit(arguments: ["log"] + Self.allRefsExcludingCheckpoints + ["--format=%at%x09%an%x09%ae", "--no-show-signature"], in: url)
             let worker = Task.detached(priority: .utility) { RepositoryStatisticsAggregator.aggregate(log, query: query) }
             result = await withTaskCancellationHandler { await worker.value } onCancel: { worker.cancel() }
         }

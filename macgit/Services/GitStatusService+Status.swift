@@ -235,6 +235,8 @@ extension GitStatusService {
     func discard(file: StatusFile, in repositoryURL: URL) async throws {
         if file.status == .untracked {
             // Remove untracked file from filesystem
+            beginDirectWorkingTreeMutation(in: repositoryURL)
+            defer { endDirectWorkingTreeMutation(in: repositoryURL) }
             let fileURL = repositoryURL.appendingPathComponent(file.path)
             try FileManager.default.removeItem(at: fileURL)
         } else {
@@ -244,6 +246,8 @@ extension GitStatusService {
 
     func remove(file: StatusFile, in repositoryURL: URL) async throws {
         if file.status == .untracked {
+            beginDirectWorkingTreeMutation(in: repositoryURL)
+            defer { endDirectWorkingTreeMutation(in: repositoryURL) }
             let fileURL = repositoryURL.appendingPathComponent(file.path)
             try FileManager.default.removeItem(at: fileURL)
         } else {
@@ -256,18 +260,25 @@ extension GitStatusService {
     }
 
     func ignore(file: StatusFile, pattern: String, in repositoryURL: URL) async throws {
+        beginDirectWorkingTreeMutation(in: repositoryURL)
         let gitignoreURL = repositoryURL.appendingPathComponent(".gitignore")
         let entry = "\(pattern)\n"
 
-        if FileManager.default.fileExists(atPath: gitignoreURL.path) {
-            let handle = try FileHandle(forWritingTo: gitignoreURL)
-            defer { try? handle.close() }
-            handle.seekToEndOfFile()
-            if let data = entry.data(using: .utf8) {
-                handle.write(data)
+        do {
+            if FileManager.default.fileExists(atPath: gitignoreURL.path) {
+                let handle = try FileHandle(forWritingTo: gitignoreURL)
+                defer { try? handle.close() }
+                handle.seekToEndOfFile()
+                if let data = entry.data(using: .utf8) {
+                    handle.write(data)
+                }
+            } else {
+                try entry.write(to: gitignoreURL, atomically: true, encoding: .utf8)
             }
-        } else {
-            try entry.write(to: gitignoreURL, atomically: true, encoding: .utf8)
+            endDirectWorkingTreeMutation(in: repositoryURL)
+        } catch {
+            endDirectWorkingTreeMutation(in: repositoryURL)
+            throw error
         }
 
         if file.status != .untracked {
@@ -303,8 +314,15 @@ extension GitStatusService {
         in repositoryURL: URL,
         with document: ConflictResolutionDocument
     ) async throws {
+        beginDirectWorkingTreeMutation(in: repositoryURL)
         let fileURL = repositoryURL.appendingPathComponent(file.path)
-        try document.resolvedText.write(to: fileURL, atomically: true, encoding: .utf8)
+        do {
+            try document.resolvedText.write(to: fileURL, atomically: true, encoding: .utf8)
+            endDirectWorkingTreeMutation(in: repositoryURL)
+        } catch {
+            endDirectWorkingTreeMutation(in: repositoryURL)
+            throw error
+        }
         _ = try await runGit(arguments: ["add", "--", file.path], in: repositoryURL)
     }
 

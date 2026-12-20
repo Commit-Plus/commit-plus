@@ -512,6 +512,19 @@ struct macgitApp: App {
 
                 Divider()
 
+                Button("Create Checkpoint…") {
+                    WindowScopedNotification.post(name: .createWorkingTreeCheckpoint)
+                }
+                .disabled(!hasOpenRepository)
+                .keyboardShortcut("k", modifiers: [.command, .shift])
+
+                Button("Show Checkpoints") {
+                    WindowScopedNotification.post(name: .showWorkingTreeCheckpoints)
+                }
+                .disabled(!hasOpenRepository)
+
+                Divider()
+
                 Button("New Branch...") {
                     performToolbarAction(.branch)
                 }

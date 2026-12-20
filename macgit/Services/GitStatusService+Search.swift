@@ -54,7 +54,7 @@ extension GitStatusService {
         let format = "%H%x00%s%x00%an%x00%ad"
         let logOutput = (try? await runGit(
             arguments: [
-                "log", "--all", "--grep", query,
+                "log", "--exclude=\(Self.checkpointRefPrefix)*", "--all", "--grep", query,
                 "-i", "-n", "20",
                 "--format=" + format,
                 "--date=short"
@@ -65,7 +65,7 @@ extension GitStatusService {
         
         // Search by hash prefix
         let allHashesOutput = (try? await runGit(
-            arguments: ["log", "--all", "--format=%H", "-n", "200"],
+            arguments: ["log"] + Self.allRefsExcludingCheckpoints + ["--format=%H", "-n", "200"],
             in: repositoryURL
         )) ?? ""
         let matchingHashes = allHashesOutput.split(separator: "\n")
