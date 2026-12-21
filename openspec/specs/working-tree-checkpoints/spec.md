@@ -103,7 +103,7 @@ The application SHALL provide a global setting, enabled by default, and a per-re
 - **THEN** no automatic checkpoints are captured in any repository, and Create Checkpoint still works
 
 ### Requirement: Show a checkpoint timeline
-The application SHALL show, per repository window, the checkpoints of that window's worktree, newest first, with capture time, trigger (manual, automatic, after Git command, or before restore), label, branch at capture time, and changed-file and line statistics relative to the previous checkpoint.
+The application SHALL show, per repository window, the checkpoints of that window's worktree, newest first, with capture time, trigger (manual, automatic, after Git command, agent, or before restore), label, branch at capture time, and changed-file and line statistics relative to the previous checkpoint. Checkpoints created by an agent through the MCP server SHALL use the agent trigger and show the agent session that created them.
 
 #### Scenario: Opening the timeline
 - **WHEN** the user opens Checkpoints in a repository window
@@ -112,6 +112,10 @@ The application SHALL show, per repository window, the checkpoints of that windo
 #### Scenario: Linked worktrees are separated
 - **WHEN** the repository has linked worktrees that each have checkpoints
 - **THEN** each window shows only the checkpoints captured for its own worktree
+
+#### Scenario: Checkpoint created by an agent
+- **WHEN** Codex creates a checkpoint labeled "Before refactor" through the MCP server
+- **THEN** the timeline shows it as an agent checkpoint labeled "Before refactor" with the Codex session it came from
 
 ### Requirement: Compare checkpoints
 The application SHALL show the file-level diff between a selected checkpoint and the current working tree, the previous checkpoint, or any other checkpoint of the same worktree, chosen from a single menu.
@@ -166,7 +170,7 @@ The application SHALL refuse to restore while a merge, rebase, cherry-pick, reve
 - **THEN** the restore is refused with a message asking the user to finish or abort the rebase first
 
 ### Requirement: Prune and delete checkpoints
-The application SHALL automatically prune automatic, after-Git-command, and before-restore checkpoints older than the retention age or beyond the retention count per worktree, SHALL keep manual checkpoints until the user deletes them, and SHALL let the user delete any checkpoint.
+The application SHALL automatically prune automatic, after-Git-command, agent, and before-restore checkpoints older than the retention age or beyond the retention count per worktree, SHALL keep manual checkpoints created by the user until the user deletes them, and SHALL let the user delete any checkpoint.
 
 #### Scenario: Retention count exceeded
 - **WHEN** a new automatic checkpoint makes the worktree exceed the retention count
@@ -175,6 +179,10 @@ The application SHALL automatically prune automatic, after-Git-command, and befo
 #### Scenario: User deletes a checkpoint
 - **WHEN** the user deletes a checkpoint from the timeline after confirming
 - **THEN** it no longer appears in the timeline
+
+#### Scenario: Checkpoints created by agents are pruned
+- **WHEN** an agent checkpoint is older than the plan's retention age
+- **THEN** it is pruned like an automatic checkpoint
 
 ### Requirement: Retention depends on the plan
 The application SHALL keep automatic checkpoints for 6 hours and at most 200 per worktree on Free, and for 3 days and at most 1,000 per worktree on Pro. While the plan is not yet known, it SHALL apply the Pro retention.
@@ -193,3 +201,14 @@ The application SHALL treat a failed automatic checkpoint as non-fatal: it SHALL
 #### Scenario: Capture fails because the repository is locked
 - **WHEN** an automatic checkpoint cannot be captured because another Git process holds a lock
 - **THEN** the application retries later without showing a blocking alert, and other repository features keep working
+
+### Requirement: Capture a checkpoint when an agent session starts
+While automatic checkpoints are enabled for the repository, the application SHALL capture an "agent" checkpoint when an agent connects through the Commit+ MCP server, labeled "Before <session label>", even when the working tree equals the latest checkpoint, so the user can return to the state from before that agent ran.
+
+#### Scenario: Claude Code connects
+- **WHEN** Claude Code starts a session in an open repository at 14:05
+- **THEN** a checkpoint labeled "Before Claude Code session 14:05" with the agent trigger appears in the timeline
+
+#### Scenario: Automatic checkpoints turned off
+- **WHEN** automatic checkpoints are off for the repository and an agent connects
+- **THEN** no checkpoint is captured for the session, and the agent can still create checkpoints with `create_checkpoint`

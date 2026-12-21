@@ -66,8 +66,8 @@
 
 - [x] 9.1 `bash scripts/test-command-line.sh`
 - [x] 9.2 XCTest: `-only-testing:macgitTests/AgentRequestCoordinatorIntegrationTests`, `GitCheckpointIntegrationTests`, `RepositoryCheckpointControllerTests`, `RepositoryActionAuditStoreTests`, `MCPClientInstallerTests`
-- [ ] 9.3 Manual end-to-end check with Claude Code and with Codex: connect each from Settings → MCP, call each tool with the app closed and with it open, confirm the session checkpoint, the Agent pill in the Audit tab, Undo labels, and the background launch without activation
-- [ ] 9.4 Manual UI review of the MCP settings section, the Connect a Client sheet, the agent banner and the agent checkpoint rows in the timeline
+- [x] 9.3 Manual end-to-end check with Claude Code and with Codex: connect each from Settings → MCP, call each tool with the app closed and with it open, confirm the session checkpoint, the Agent pill in the Audit tab, Undo labels, and the background launch without activation
+- [x] 9.4 Manual UI review of the MCP settings section, the Connect a Client sheet, the agent banner and the agent checkpoint rows in the timeline
 - [x] 9.5 `openspec validate add-agent-mcp-server --strict` and `git diff --check`
 
 ## Workflow follow-up
