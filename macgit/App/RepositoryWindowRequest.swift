@@ -55,6 +55,7 @@ struct RepositoryWindowRequest: Codable, Hashable {
     let initialWindowFrame: InitialWindowFrame?
     var showsHistory: Bool? = nil
     var showsPullRequests: Bool? = nil
+    var openInBackground: Bool = false
 
     static func repositoryPicker(id: UUID = UUID()) -> Self {
         Self(
@@ -82,6 +83,7 @@ struct RepositoryWindowRequest: Codable, Hashable {
         initialWindowFrame: InitialWindowFrame? = nil,
         showsHistory: Bool? = nil,
         showsPullRequests: Bool? = nil,
+        openInBackground: Bool = false,
         id: UUID = UUID()
     ) -> Self {
         Self(
@@ -91,7 +93,8 @@ struct RepositoryWindowRequest: Codable, Hashable {
             shouldFitVisibleScreen: shouldFitVisibleScreen,
             initialWindowFrame: initialWindowFrame,
             showsHistory: showsHistory,
-            showsPullRequests: showsPullRequests
+            showsPullRequests: showsPullRequests,
+            openInBackground: openInBackground
         )
     }
 }

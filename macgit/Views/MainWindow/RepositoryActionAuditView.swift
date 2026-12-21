@@ -132,7 +132,7 @@ private struct RepositoryActionAuditRow: View {
                     .foregroundStyle(summary.status == .failed ? Color.red : Color.secondary)
                     .lineLimit(1)
                 Spacer(minLength: 6)
-                RepositoryActionAuditOriginPill(origin: summary.origin)
+                RepositoryActionAuditOriginPill(origin: summary.origin, actorName: summary.actorName)
             }
         }
         .padding(.vertical, 3)
@@ -142,17 +142,48 @@ private struct RepositoryActionAuditRow: View {
 
 private struct RepositoryActionAuditOriginPill: View {
     let origin: RepositoryActionAuditOrigin
+    let actorName: String?
+
+    private var pillLabel: String {
+        if origin == .agent, let actorName, !actorName.isEmpty {
+            return "Agent · \(actorName)"
+        }
+        return origin.label
+    }
+
+    private var pillColor: Color {
+        switch origin {
+        case .user: .accentColor
+        case .system: .secondary
+        case .agent: .purple
+        }
+    }
+
+    private var helpText: String {
+        switch origin {
+        case .user:
+            return "Started by you"
+        case .system:
+            return "Started automatically by Commit+"
+        case .agent:
+            if let actorName, !actorName.isEmpty {
+                return "Started by agent (\(actorName))"
+            }
+            return "Started by an agent"
+        }
+    }
 
     var body: some View {
-        Text(origin.label)
+        Text(pillLabel)
             .font(.system(size: 9, weight: .semibold))
-            .foregroundStyle(origin == .user ? Color.accentColor : Color.secondary)
+            .foregroundStyle(pillColor)
+            .lineLimit(1)
             .padding(.horizontal, 5)
             .padding(.vertical, 1)
             .background(
-                Capsule().fill((origin == .user ? Color.accentColor : Color.secondary).opacity(0.15))
+                Capsule().fill(pillColor.opacity(0.15))
             )
-            .help(origin == .user ? "Started by you" : "Started automatically by Commit+")
+            .help(helpText)
     }
 }
 
@@ -166,7 +197,7 @@ private struct RepositoryActionAuditDetail: View {
                     Text(entry.title)
                         .font(.system(size: 14, weight: .semibold))
                         .lineLimit(1)
-                    RepositoryActionAuditOriginPill(origin: entry.origin)
+                    RepositoryActionAuditOriginPill(origin: entry.origin, actorName: entry.actorName)
                     Spacer(minLength: 12)
                     Text(statusText(entry))
                         .foregroundStyle(entry.status == .failed ? Color.red : Color.secondary)

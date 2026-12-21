@@ -29,6 +29,7 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
     case notifications
     case customActions
     case aiProviders
+    case mcp
     case update
     case advanced
 
@@ -47,6 +48,7 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
         case .notifications: "Notifications"
         case .customActions: "Custom Actions"
         case .aiProviders: "AI"
+        case .mcp: "MCP"
         case .update: "Update"
         case .advanced: "Advanced"
         }
@@ -65,6 +67,7 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
         case .notifications: "bell"
         case .customActions: "terminal"
         case .aiProviders: "sparkles"
+        case .mcp: "cpu"
         case .update: "arrow.triangle.2.circlepath"
         case .advanced: "wrench.and.screwdriver"
         }
@@ -94,6 +97,8 @@ enum AppSettingsSection: String, CaseIterable, Identifiable {
             "Configure reusable repository, file, and commit actions."
         case .aiProviders:
             "Configure AI providers for commit-message generation."
+        case .mcp:
+            "Connect MCP clients such as Claude Code, Codex, Cursor, and Visual Studio Code to Commit+."
         case .update:
             "View version information and check for Commit+ updates."
         case .advanced:
@@ -106,7 +111,7 @@ extension AppSettingsSection {
     /// Sidebar order, one array per visually separated group.
     static let sidebarGroups: [[AppSettingsSection]] = [
         [.general, .appearance, .sidebarTabs, .diff, .notifications],
-        [.git, .integrations, .customActions, .aiProviders],
+        [.git, .integrations, .customActions, .aiProviders, .mcp],
         [.update, .advanced],
         [.license, .account],
     ]

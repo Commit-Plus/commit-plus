@@ -8,6 +8,7 @@ nonisolated enum WorkingTreeCheckpointTrigger: String, Codable, Equatable, Hasha
     /// Captured right after a Git command run outside Commit+ rewrote the working tree, such as
     /// `reset --hard` or a checkout. The checkpoint before it holds the state the command replaced.
     case afterGitCommand = "after-git-command"
+    case agent = "agent"
 
     var displayName: String {
         switch self {
@@ -15,6 +16,7 @@ nonisolated enum WorkingTreeCheckpointTrigger: String, Codable, Equatable, Hasha
         case .automatic: "Automatic"
         case .beforeRestore: "Before Restore"
         case .afterGitCommand: "After Git Command"
+        case .agent: "Agent"
         }
     }
 
@@ -24,13 +26,14 @@ nonisolated enum WorkingTreeCheckpointTrigger: String, Codable, Equatable, Hasha
         case .automatic: "clock.arrow.circlepath"
         case .beforeRestore: "arrow.uturn.backward.circle"
         case .afterGitCommand: "exclamationmark.triangle"
+        case .agent: "sparkles"
         }
     }
 
     var isAutoPrunable: Bool {
         switch self {
         case .manual: false
-        case .automatic, .beforeRestore, .afterGitCommand: true
+        case .automatic, .beforeRestore, .afterGitCommand, .agent: true
         }
     }
 }
@@ -67,6 +70,7 @@ nonisolated struct HeadReflogEntry: Equatable, Sendable {
 nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable {
     var trigger: WorkingTreeCheckpointTrigger
     var label: String?
+    var sessionLabel: String?
     var branchName: String?
     var headHash: String?
     var indexTreeHash: String?
@@ -75,6 +79,7 @@ nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable 
     init(
         trigger: WorkingTreeCheckpointTrigger,
         label: String? = nil,
+        sessionLabel: String? = nil,
         branchName: String? = nil,
         headHash: String? = nil,
         indexTreeHash: String? = nil,
@@ -82,6 +87,7 @@ nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable 
     ) {
         self.trigger = trigger
         self.label = label
+        self.sessionLabel = sessionLabel
         self.branchName = branchName
         self.headHash = headHash
         self.indexTreeHash = indexTreeHash
@@ -110,6 +116,9 @@ nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable 
         ]
         if let label, !label.isEmpty {
             trailers.append("Checkpoint-Label: \(Self.escapeTrailerValue(label))")
+        }
+        if let sessionLabel, !sessionLabel.isEmpty {
+            trailers.append("Checkpoint-Session: \(Self.escapeTrailerValue(sessionLabel))")
         }
         if let branchName, !branchName.isEmpty {
             trailers.append("Checkpoint-Branch: \(Self.escapeTrailerValue(branchName))")
@@ -146,6 +155,7 @@ nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable 
 
         var trigger: WorkingTreeCheckpointTrigger?
         var label: String?
+        var sessionLabel: String?
         var branchName: String?
         var headHash: String?
         var indexTreeHash: String?
@@ -167,6 +177,8 @@ nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable 
                 trigger = WorkingTreeCheckpointTrigger(rawValue: rawValue.trimmingCharacters(in: .whitespaces))
             case "Checkpoint-Label":
                 label = unescapeTrailerValue(rawValue)
+            case "Checkpoint-Session":
+                sessionLabel = unescapeTrailerValue(rawValue)
             case "Checkpoint-Branch":
                 branchName = unescapeTrailerValue(rawValue)
             case "Checkpoint-Head":
@@ -184,6 +196,7 @@ nonisolated struct WorkingTreeCheckpointMetadata: Equatable, Hashable, Sendable 
         return WorkingTreeCheckpointMetadata(
             trigger: trigger,
             label: label,
+            sessionLabel: sessionLabel,
             branchName: branchName,
             headHash: headHash,
             indexTreeHash: indexTreeHash,
@@ -243,8 +256,37 @@ nonisolated struct WorkingTreeCheckpoint: Identifiable, Equatable, Hashable, Sen
     let branchName: String?
     let trigger: WorkingTreeCheckpointTrigger
     let label: String?
+    let sessionLabel: String?
     let skippedPaths: [String]
     let capturedAt: Date
+
+    init(
+        id: String,
+        ref: String,
+        commitHash: String,
+        worktreeTreeHash: String,
+        indexTreeHash: String?,
+        headHash: String?,
+        branchName: String?,
+        trigger: WorkingTreeCheckpointTrigger,
+        label: String?,
+        sessionLabel: String? = nil,
+        skippedPaths: [String],
+        capturedAt: Date
+    ) {
+        self.id = id
+        self.ref = ref
+        self.commitHash = commitHash
+        self.worktreeTreeHash = worktreeTreeHash
+        self.indexTreeHash = indexTreeHash
+        self.headHash = headHash
+        self.branchName = branchName
+        self.trigger = trigger
+        self.label = label
+        self.sessionLabel = sessionLabel
+        self.skippedPaths = skippedPaths
+        self.capturedAt = capturedAt
+    }
 
     var canRestoreIndex: Bool {
         indexTreeHash != nil
@@ -377,12 +419,4 @@ nonisolated struct WorkingTreeCheckpointRetentionPolicy: Equatable, Sendable {
 
     let maxAutoCheckpoints: Int
     let maxAge: TimeInterval
-
-    /// The policy for the account's plan. While the plan is still loading, a Pro account can look
-    /// like Free, so the longer Pro policy is used until the plan is known: pruning deletes
-    /// checkpoints and cannot be undone.
-    static func forPlan(extendedRetention: FeatureAccessDecision, isPlanKnown: Bool) -> Self {
-        if extendedRetention == .allowed || !isPlanKnown { return .pro }
-        return .free
-    }
 }

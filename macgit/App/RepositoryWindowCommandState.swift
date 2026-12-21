@@ -22,6 +22,8 @@ struct RepositoryWindowCommandState: Equatable {
     let hasOpenRepository: Bool
     let hasActiveOperation: Bool
     var allowsTabs = true
+    var undoTitle = "Undo Git Action"
+    var redoTitle = "Redo Git Action"
 }
 
 struct RepositoryWindowCommandStateKey: FocusedValueKey {

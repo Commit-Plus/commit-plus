@@ -63,6 +63,8 @@ struct AppSettingsDetailView: View {
                 accountController: accountController,
                 restrictedProviderAccess: restrictedAIProviderAccess
             )
+        case .mcp:
+            MCPSettingsView()
         case .update:
             UpdateSettingsView(updateController: appUpdateController)
         case .advanced:

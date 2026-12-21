@@ -612,4 +612,36 @@ final class RepositoryCheckpointControllerTests: XCTestCase {
         registry.releaseController(for: pathB)
         XCTAssertNil(registry.existingController(for: pathB))
     }
+
+    func testRefreshSurfacesAgentCheckpointsWithSessionLabels() async {
+        let repoURL = URL(fileURLWithPath: "/tmp/agent-cp-controller-test", isDirectory: true)
+        let service = FakeCheckpointService()
+        let agentCheckpoint = WorkingTreeCheckpoint(
+            id: "1700000000000-agent",
+            ref: GitStatusService.checkpointRefPrefix + "1700000000000-agent",
+            commitHash: String(repeating: "a", count: 40),
+            worktreeTreeHash: String(repeating: "b", count: 40),
+            indexTreeHash: String(repeating: "c", count: 40),
+            headHash: String(repeating: "d", count: 40),
+            branchName: "main",
+            trigger: .agent,
+            label: "Before refactor",
+            sessionLabel: "Codex session 10:15",
+            skippedPaths: [],
+            capturedAt: Date(timeIntervalSince1970: 1_700_000_000)
+        )
+        service.storedCheckpoints = [agentCheckpoint]
+
+        let controller = RepositoryCheckpointController(
+            repositoryURL: repoURL,
+            service: service,
+            startsWatcher: false
+        )
+        await controller.refreshCheckpoints()
+        XCTAssertEqual(controller.checkpoints.count, 1)
+        XCTAssertEqual(controller.checkpoints.first?.trigger, .agent)
+        XCTAssertEqual(controller.checkpoints.first?.sessionLabel, "Codex session 10:15")
+        XCTAssertEqual(controller.checkpoints.first?.trigger.displayName, "Agent")
+        XCTAssertTrue(controller.checkpoints.first?.trigger.isAutoPrunable == true)
+    }
 }

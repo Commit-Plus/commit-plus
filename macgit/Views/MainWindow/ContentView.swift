@@ -35,6 +35,7 @@ struct ContentView: View {
     let isWelcomeWindow: Bool
     let initialShowsHistory: Bool?
     let initialShowsPullRequests: Bool
+    let initialOpenInBackground: Bool
 
     @State private var repositoryOpenError = ""
     @State private var showingRepositoryOpenError = false
@@ -64,6 +65,7 @@ struct ContentView: View {
     ) {
         self.initialShowsHistory = request?.showsHistory
         self.initialShowsPullRequests = request?.showsPullRequests == true
+        self.initialOpenInBackground = request?.openInBackground == true
         self.isWelcomeWindow = isWelcomeWindow
         self.accountController = accountController
         self.providerAccountController = providerAccountController
@@ -249,7 +251,8 @@ struct ContentView: View {
                 title: isWelcomeWindow ? "Welcome to Commit+" : (repositoryURL?.lastPathComponent ?? "Choose a Repository"),
                 repositoryURL: repositoryURL,
                 allowsTabbing: !isWelcomeWindow,
-                alwaysShowsTabBar: appState.alwaysShowRepositoryTabBar
+                alwaysShowsTabBar: appState.alwaysShowRepositoryTabBar,
+                openInBackground: initialOpenInBackground
             )
         )
         .focusedSceneValue(
@@ -343,14 +346,22 @@ struct ContentView: View {
         externalOpenTask = Task { @MainActor in
             await previousTask?.value
             do {
-                let directory = try RepositoryOpenRequest.repositoryURL(from: url)
-                let root = try await RepositoryPathResolver().root(at: directory)
-                if RepositoryWindowContext.focusRepository(at: root) { return }
-                if repositoryURL?.resolvingSymlinksInPath().standardizedFileURL == root { return }
-                guard RepositoryWindowContext.reserveOpening(root) else { return }
-                RecentRepositoriesStore.shared.add(root)
-                openRepository(root, inNewWindow: repositoryURL != nil)
-                NSApp.activate(ignoringOtherApps: true)
+                let parsed = try RepositoryOpenRequest.parse(url)
+                let root = try await RepositoryPathResolver().root(at: parsed.repositoryURL)
+                if parsed.background {
+                    if RepositoryWindowContext.hasOpenRepository(at: root) { return }
+                    if repositoryURL?.resolvingSymlinksInPath().standardizedFileURL == root { return }
+                    guard RepositoryWindowContext.reserveOpening(root) else { return }
+                    RecentRepositoriesStore.shared.add(root)
+                    openRepository(root, inNewWindow: repositoryURL != nil, openInBackground: true)
+                } else {
+                    if RepositoryWindowContext.focusRepository(at: root) { return }
+                    if repositoryURL?.resolvingSymlinksInPath().standardizedFileURL == root { return }
+                    guard RepositoryWindowContext.reserveOpening(root) else { return }
+                    RecentRepositoriesStore.shared.add(root)
+                    openRepository(root, inNewWindow: repositoryURL != nil)
+                    NSApp.activate(ignoringOtherApps: true)
+                }
             } catch {
                 repositoryOpenError = error.localizedDescription
                 showingRepositoryOpenError = true
@@ -430,7 +441,8 @@ struct ContentView: View {
     private func openRepository(
         _ url: URL,
         inNewWindow: Bool,
-        showsHistory: Bool? = nil
+        showsHistory: Bool? = nil,
+        openInBackground: Bool = false
     ) {
         showingRepoPickerSheet = false
         showingCloneSheet = false
@@ -443,7 +455,8 @@ struct ContentView: View {
                     initialWindowFrame: windowContext.window.map {
                         RepositoryWindowRequest.InitialWindowFrame($0.frame)
                     },
-                    showsHistory: showsHistory
+                    showsHistory: showsHistory,
+                    openInBackground: openInBackground
                 )
             )
         } else {

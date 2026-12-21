@@ -140,10 +140,16 @@ final class OpenRepositoryRegistry {
     }
 }
 
+nonisolated struct GitUndoActor: Equatable, Hashable, Sendable {
+    let sessionID: String
+    let displayName: String
+}
+
 struct GitUndoEntry: Identifiable, Equatable {
     let id: UUID
     let repositoryURL: URL
     let label: String
+    let actor: GitUndoActor?
     let undoOperation: GitUndoOperation
     let redoOperation: GitUndoOperation
     let confirmationMessage: String?
@@ -152,6 +158,7 @@ struct GitUndoEntry: Identifiable, Equatable {
         id: UUID = UUID(),
         repositoryURL: URL,
         label: String,
+        actor: GitUndoActor? = nil,
         undoOperation: GitUndoOperation,
         redoOperation: GitUndoOperation,
         confirmationMessage: String? = nil
@@ -159,9 +166,17 @@ struct GitUndoEntry: Identifiable, Equatable {
         self.id = id
         self.repositoryURL = repositoryURL
         self.label = label
+        self.actor = actor
         self.undoOperation = undoOperation
         self.redoOperation = redoOperation
         self.confirmationMessage = confirmationMessage
+    }
+
+    var displayLabel: String {
+        if let actor, !actor.displayName.isEmpty {
+            return "\(actor.displayName): \(label)"
+        }
+        return label
     }
 }
 
@@ -207,11 +222,13 @@ enum GitUndoEntryFactory {
         newHead: String,
         message: String,
         noVerify: Bool,
-        signOff: Bool
+        signOff: Bool,
+        actor: GitUndoActor? = nil
     ) -> GitUndoEntry {
         GitUndoEntry(
             repositoryURL: repositoryURL,
             label: "Commit",
+            actor: actor,
             undoOperation: .resetHead(target: oldHead, mode: .soft, expectedHead: newHead),
             redoOperation: .commit(message: message, noVerify: noVerify, signOff: signOff)
         )
@@ -219,7 +236,8 @@ enum GitUndoEntryFactory {
 
     static func restoreCheckpoint(
         repositoryURL: URL,
-        result: WorkingTreeCheckpointRestoreResult
+        result: WorkingTreeCheckpointRestoreResult,
+        actor: GitUndoActor? = nil
     ) -> GitUndoEntry {
         let entryLabel: String
         switch result.scope {
@@ -233,6 +251,7 @@ enum GitUndoEntryFactory {
         return GitUndoEntry(
             repositoryURL: repositoryURL,
             label: entryLabel,
+            actor: actor,
             // Undo expects the files to still match what the restore wrote; redo expects them to
             // match the state the undo brought back.
             undoOperation: .restoreCheckpoint(
@@ -296,12 +315,12 @@ final class GitUndoManager: ObservableObject {
 
     var undoTitle: String {
         guard let entry = undoStack.last else { return "Undo Git Action" }
-        return "Undo \(entry.label)"
+        return "Undo \(entry.displayLabel)"
     }
 
     var redoTitle: String {
         guard let entry = redoStack.last else { return "Redo Git Action" }
-        return "Redo \(entry.label)"
+        return "Redo \(entry.displayLabel)"
     }
 
     func register(_ entry: GitUndoEntry) {

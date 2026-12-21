@@ -35,6 +35,19 @@ final class MacgitApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNo
         requests.forEach(opener)
     }
 
+    private func openRepositoryInBackgroundForAgent(_ repositoryURL: URL) {
+        let request = RepositoryWindowRequest.repository(
+            repositoryURL,
+            shouldFitVisibleScreen: AppState.shared.fitRepositoryWindowsToScreen,
+            openInBackground: true
+        )
+        if let openRepositoryWindow {
+            openRepositoryWindow(request)
+        } else {
+            pendingRepositoryRequests.append(request)
+        }
+    }
+
     private var activateAppNotification: ((String, URL) -> Void)?
     private var pendingAppNotifications: [(id: String, repositoryURL: URL)] = []
 
@@ -48,6 +61,9 @@ final class MacgitApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNo
     }
 
     private var activityTelemetry: AppActivityTelemetryController?
+    private var agentRequestServer: AgentRequestServer?
+    /// Shown in Settings → MCP. Set once at launch.
+    private(set) static var mcpServerStatus: MCPServerStatus = .unavailable
     private var syncAppCloudData: (() async -> Void)?
     private var awaitingTerminationReply = false
     private static let terminationSyncTimeout: Duration = .seconds(3)
@@ -62,6 +78,27 @@ final class MacgitApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNo
         UNUserNotificationCenter.current().delegate = self
         activityTelemetry = AppTelemetry.makeActivityController()
         activityTelemetry?.start()
+        if !FirebaseBootstrap.isRunningUnitTests {
+            AgentRequestCoordinator.shared.installRepositoryOpener { [weak self] repositoryURL in
+                self?.openRepositoryInBackgroundForAgent(repositoryURL)
+            }
+            let bundleID = Bundle.main.bundleIdentifier ?? "dev.thanhtran.macgit"
+            let server = AgentRequestServer(
+                socketURL: AgentChannelConstants.socketURL(bundleIdentifier: bundleID),
+                handler: { request in
+                    await AgentRequestCoordinator.shared.handle(request)
+                }
+            )
+            do {
+                try server.start()
+                agentRequestServer = server
+                // Another open copy of Commit+ keeps the channel when this one did not get it.
+                Self.mcpServerStatus = server.isListening ? .running : .runningInAnotherCopy
+            } catch {
+                // Socket startup failure should not block app launch.
+                Self.mcpServerStatus = .unavailable
+            }
+        }
     }
 
     nonisolated func userNotificationCenter(
@@ -148,6 +185,8 @@ final class MacgitApplicationDelegate: NSObject, NSApplicationDelegate, UNUserNo
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        agentRequestServer?.stop()
+        agentRequestServer = nil
         activityTelemetry?.stop()
         RepositoryActionAuditStore.terminateSession()
     }

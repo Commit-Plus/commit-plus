@@ -5,11 +5,13 @@ import SQLite3
 nonisolated enum RepositoryActionAuditOrigin: String, Sendable {
     case user
     case system
+    case agent
 
     var label: String {
         switch self {
         case .user: "User"
         case .system: "System"
+        case .agent: "Agent"
         }
     }
 }
@@ -24,26 +26,69 @@ nonisolated struct RepositoryActionAuditRecord: Sendable {
     let repositoryPath: String
     let title: String
     let origin: RepositoryActionAuditOrigin
+    let actorName: String?
     let command: String
     let output: String
     let status: RepositoryActionAuditStatus
     let finishedAt: Date
     let duration: TimeInterval
+
+    init(
+        repositoryPath: String,
+        title: String,
+        origin: RepositoryActionAuditOrigin,
+        actorName: String? = nil,
+        command: String,
+        output: String,
+        status: RepositoryActionAuditStatus,
+        finishedAt: Date,
+        duration: TimeInterval
+    ) {
+        self.repositoryPath = repositoryPath
+        self.title = title
+        self.origin = origin
+        self.actorName = actorName
+        self.command = command
+        self.output = output
+        self.status = status
+        self.finishedAt = finishedAt
+        self.duration = duration
+    }
 }
 
 nonisolated struct RepositoryActionAuditSummary: Identifiable, Equatable, Sendable {
     let id: Int64
     let title: String
     let origin: RepositoryActionAuditOrigin
+    let actorName: String?
     let summary: String
     let status: RepositoryActionAuditStatus
     let finishedAt: Date
+
+    init(
+        id: Int64,
+        title: String,
+        origin: RepositoryActionAuditOrigin,
+        actorName: String? = nil,
+        summary: String,
+        status: RepositoryActionAuditStatus,
+        finishedAt: Date
+    ) {
+        self.id = id
+        self.title = title
+        self.origin = origin
+        self.actorName = actorName
+        self.summary = summary
+        self.status = status
+        self.finishedAt = finishedAt
+    }
 }
 
 nonisolated struct RepositoryActionAuditEntry: Identifiable, Equatable, Sendable {
     let id: Int64
     let title: String
     let origin: RepositoryActionAuditOrigin
+    let actorName: String?
     let command: String
     let summary: String
     let output: String
@@ -51,6 +96,32 @@ nonisolated struct RepositoryActionAuditEntry: Identifiable, Equatable, Sendable
     let status: RepositoryActionAuditStatus
     let finishedAt: Date
     let duration: TimeInterval
+
+    init(
+        id: Int64,
+        title: String,
+        origin: RepositoryActionAuditOrigin,
+        actorName: String? = nil,
+        command: String,
+        summary: String,
+        output: String,
+        isOutputTruncated: Bool,
+        status: RepositoryActionAuditStatus,
+        finishedAt: Date,
+        duration: TimeInterval
+    ) {
+        self.id = id
+        self.title = title
+        self.origin = origin
+        self.actorName = actorName
+        self.command = command
+        self.summary = summary
+        self.output = output
+        self.isOutputTruncated = isOutputTruncated
+        self.status = status
+        self.finishedAt = finishedAt
+        self.duration = duration
+    }
 }
 
 extension Notification.Name {
@@ -62,8 +133,16 @@ extension Notification.Name {
 nonisolated enum RepositoryActionAudit {
     /// Automatic work wraps its Git calls in `$origin.withValue(.system)`.
     @TaskLocal static var origin: RepositoryActionAuditOrigin = .user
+    /// Agent MCP requests wrap their Git calls in `$agentActor.withValue(session.label)`.
+    @TaskLocal static var agentActor: String? = nil
     /// Internal plumbing (such as working-tree checkpoint capture) suppresses audit recording.
     @TaskLocal static var isSuppressed: Bool = false
+    /// Disables all audit recording for the current process (used by the CLI helper so it never opens the SQLite store).
+    nonisolated(unsafe) static var isDisabledForProcess: Bool = false
+
+    static var effectiveOrigin: RepositoryActionAuditOrigin {
+        agentActor != nil ? .agent : origin
+    }
 
     static let outputByteLimit = 64 * 1024
     static let summaryCharacterLimit = 140
@@ -192,9 +271,74 @@ nonisolated enum RepositoryActionAudit {
     }
 
     static func redactedOutput(_ output: String) -> String {
-        output.replacing(#/([A-Za-z][A-Za-z0-9+.\-]*://)[^/@\s]+@/#) { match in
-            "\(match.output.1)<redacted>@"
+        guard output.contains("://") else { return output }
+
+        var result = ""
+        result.reserveCapacity(output.count)
+        var copyStart = output.startIndex
+        var searchStart = output.startIndex
+
+        while let sepRange = output.range(of: "://", range: searchStart..<output.endIndex) {
+            // Walk backward over at most 32 scheme characters ([A-Za-z0-9+.-]), then advance
+            // forward to the first ASCII letter in the run so inputs like `9https://u:p@h`
+            // still match `https://` without going quadratic on long runs.
+            var schemeStart = sepRange.lowerBound
+            var steps = 0
+            while schemeStart > output.startIndex && steps < 32 {
+                let prev = output.index(before: schemeStart)
+                if Self.isSchemeChar(output[prev]) {
+                    schemeStart = prev
+                    steps += 1
+                } else {
+                    break
+                }
+            }
+            while schemeStart < sepRange.lowerBound && !Self.isASCIILetter(output[schemeStart]) {
+                schemeStart = output.index(after: schemeStart)
+            }
+            let hasValidScheme = schemeStart < sepRange.lowerBound
+
+            if hasValidScheme {
+                // Walk forward over userinfo characters (anything except '/', '@', and whitespace).
+                var cursor = sepRange.upperBound
+                while cursor < output.endIndex {
+                    let ch = output[cursor]
+                    if ch == "/" || ch == "@" || ch.isWhitespace {
+                        break
+                    }
+                    cursor = output.index(after: cursor)
+                }
+                if cursor > sepRange.upperBound, cursor < output.endIndex, output[cursor] == "@" {
+                    result.append(contentsOf: output[copyStart..<sepRange.upperBound])
+                    result.append("<redacted>")
+                    copyStart = cursor
+                    searchStart = output.index(after: cursor)
+                    continue
+                }
+            }
+            searchStart = sepRange.upperBound
         }
+
+        if copyStart == output.startIndex {
+            return output
+        }
+        result.append(contentsOf: output[copyStart..<output.endIndex])
+        return result
+    }
+
+    private static func isASCIILetter(_ ch: Character) -> Bool {
+        guard let ascii = ch.asciiValue else { return false }
+        return (ascii >= 65 && ascii <= 90) || (ascii >= 97 && ascii <= 122)
+    }
+
+    private static func isSchemeChar(_ ch: Character) -> Bool {
+        guard let ascii = ch.asciiValue else { return false }
+        return (ascii >= 65 && ascii <= 90)
+            || (ascii >= 97 && ascii <= 122)
+            || (ascii >= 48 && ascii <= 57)
+            || ascii == 43 // '+'
+            || ascii == 45 // '-'
+            || ascii == 46 // '.'
     }
 
     /// First output line, or a result description when Git printed nothing.
@@ -307,7 +451,9 @@ actor RepositoryActionAuditStore {
 
     nonisolated static let sessionDatabaseURL: URL = {
         // XCTest hosts must never touch the app's session file.
-        if FirebaseBootstrap.isRunningUnitTests {
+        let isRunningUnitTests = ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+            || NSClassFromString("XCTestCase") != nil
+        if isRunningUnitTests {
             return FileManager.default.temporaryDirectory
                 .appending(path: "CommitPlusTests-\(UUID().uuidString)/action-audit.sqlite")
         }
@@ -405,12 +551,12 @@ actor RepositoryActionAuditStore {
     ) throws {
         let db = try database()
         try execute(db, """
-            INSERT INTO audit_entries (repository_path, title, origin, command, summary, output,
+            INSERT INTO audit_entries (repository_path, title, origin, actor_name, command, summary, output,
                 output_truncated, status, finished_at, duration)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """, [
                 .text(record.repositoryPath), .text(record.title), .text(record.origin.rawValue),
-                .text(record.command), .text(summary), .text(bounded.text),
+                .optionalText(record.actorName), .text(record.command), .text(summary), .text(bounded.text),
                 .integer(bounded.isTruncated ? 1 : 0), .text(record.status.rawValue),
                 .real(record.finishedAt.timeIntervalSince1970), .real(record.duration)
             ])
@@ -432,16 +578,17 @@ actor RepositoryActionAuditStore {
         var result: [RepositoryActionAuditSummary] = []
         do {
             try execute(try database(), """
-                SELECT id, title, origin, summary, status, finished_at FROM audit_entries
+                SELECT id, title, origin, actor_name, summary, status, finished_at FROM audit_entries
                 WHERE repository_path = ? ORDER BY id DESC LIMIT ?
                 """, [.text(repositoryPath), .integer(Int64(limit))]) { row in
                 result.append(RepositoryActionAuditSummary(
                     id: sqlite3_column_int64(row, 0),
                     title: Self.text(row, 1),
                     origin: RepositoryActionAuditOrigin(rawValue: Self.text(row, 2)) ?? .user,
-                    summary: Self.text(row, 3),
-                    status: RepositoryActionAuditStatus(rawValue: Self.text(row, 4)) ?? .failed,
-                    finishedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 5))
+                    actorName: Self.optionalText(row, 3),
+                    summary: Self.text(row, 4),
+                    status: RepositoryActionAuditStatus(rawValue: Self.text(row, 5)) ?? .failed,
+                    finishedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 6))
                 ))
             }
         } catch {
@@ -453,20 +600,21 @@ actor RepositoryActionAuditStore {
     func entry(id: Int64) -> RepositoryActionAuditEntry? {
         var result: RepositoryActionAuditEntry?
         try? execute(try database(), """
-            SELECT id, title, origin, command, output, output_truncated, status, finished_at, duration, summary
+            SELECT id, title, origin, actor_name, command, output, output_truncated, status, finished_at, duration, summary
             FROM audit_entries WHERE id = ?
             """, [.integer(id)]) { row in
             result = RepositoryActionAuditEntry(
                 id: sqlite3_column_int64(row, 0),
                 title: Self.text(row, 1),
                 origin: RepositoryActionAuditOrigin(rawValue: Self.text(row, 2)) ?? .user,
-                command: Self.text(row, 3),
-                summary: Self.text(row, 9),
-                output: Self.text(row, 4),
-                isOutputTruncated: sqlite3_column_int(row, 5) != 0,
-                status: RepositoryActionAuditStatus(rawValue: Self.text(row, 6)) ?? .failed,
-                finishedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 7)),
-                duration: sqlite3_column_double(row, 8)
+                actorName: Self.optionalText(row, 3),
+                command: Self.text(row, 4),
+                summary: Self.text(row, 10),
+                output: Self.text(row, 5),
+                isOutputTruncated: sqlite3_column_int(row, 6) != 0,
+                status: RepositoryActionAuditStatus(rawValue: Self.text(row, 7)) ?? .failed,
+                finishedAt: Date(timeIntervalSince1970: sqlite3_column_double(row, 8)),
+                duration: sqlite3_column_double(row, 9)
             )
         }
         return result
@@ -476,6 +624,7 @@ actor RepositoryActionAuditStore {
 
     private enum Value {
         case text(String)
+        case optionalText(String?)
         case integer(Int64)
         case real(Double)
     }
@@ -508,7 +657,7 @@ actor RepositoryActionAuditStore {
         do {
             try execute(db, """
                 CREATE TABLE audit_entries (id INTEGER PRIMARY KEY AUTOINCREMENT, repository_path TEXT NOT NULL,
-                    title TEXT NOT NULL, origin TEXT NOT NULL, command TEXT NOT NULL, summary TEXT NOT NULL,
+                    title TEXT NOT NULL, origin TEXT NOT NULL, actor_name TEXT, command TEXT NOT NULL, summary TEXT NOT NULL,
                     output TEXT NOT NULL, output_truncated INTEGER NOT NULL, status TEXT NOT NULL,
                     finished_at REAL NOT NULL, duration REAL NOT NULL)
                 """)
@@ -539,6 +688,12 @@ actor RepositoryActionAuditStore {
             switch value {
             case .text(let text):
                 status = sqlite3_bind_text(statement, position, text, -1, transient)
+            case .optionalText(let text):
+                if let text {
+                    status = sqlite3_bind_text(statement, position, text, -1, transient)
+                } else {
+                    status = sqlite3_bind_null(statement, position)
+                }
             case .integer(let integer):
                 status = sqlite3_bind_int64(statement, position, integer)
             case .real(let real):
@@ -556,6 +711,12 @@ actor RepositoryActionAuditStore {
 
     private static func text(_ statement: OpaquePointer, _ index: Int32) -> String {
         guard let value = sqlite3_column_text(statement, index) else { return "" }
+        return String(decoding: UnsafeBufferPointer(start: value, count: Int(sqlite3_column_bytes(statement, index))), as: UTF8.self)
+    }
+
+    private static func optionalText(_ statement: OpaquePointer, _ index: Int32) -> String? {
+        guard sqlite3_column_type(statement, index) != SQLITE_NULL,
+              let value = sqlite3_column_text(statement, index) else { return nil }
         return String(decoding: UnsafeBufferPointer(start: value, count: Int(sqlite3_column_bytes(statement, index))), as: UTF8.self)
     }
 

@@ -462,13 +462,13 @@ struct macgitApp: App {
             }
 
             CommandGroup(replacing: .undoRedo) {
-                Button("Undo Git Action") {
+                Button(repositoryWindowCommandState?.undoTitle ?? "Undo Git Action") {
                     performUndoMenuAction(.undo)
                 }
                 .disabled(!hasOpenRepository)
                 .keyboardShortcut("z", modifiers: .command)
 
-                Button("Redo Git Action") {
+                Button(repositoryWindowCommandState?.redoTitle ?? "Redo Git Action") {
                     performUndoMenuAction(.redo)
                 }
                 .disabled(!hasOpenRepository)

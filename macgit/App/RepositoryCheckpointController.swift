@@ -699,7 +699,8 @@ final class RepositoryCheckpointController: ObservableObject {
         checkpoint: WorkingTreeCheckpoint,
         scope: WorkingTreeCheckpointRestoreScope,
         undoManager: GitUndoManager?,
-        syncState: SyncState?
+        syncState: SyncState?,
+        actor: GitUndoActor? = nil
     ) async throws -> WorkingTreeCheckpointRestoreResult {
         let result = try await service.restoreCheckpoint(
             target: checkpoint,
@@ -713,14 +714,16 @@ final class RepositoryCheckpointController: ObservableObject {
             undoManager.register(
                 GitUndoEntryFactory.restoreCheckpoint(
                     repositoryURL: repositoryURL,
-                    result: result
+                    result: result,
+                    actor: actor
                 )
             )
         } else {
             RepositoryWindowContext.registerTransferredUndo(
                 GitUndoEntryFactory.restoreCheckpoint(
                     repositoryURL: repositoryURL,
-                    result: result
+                    result: result,
+                    actor: actor
                 )
             )
         }

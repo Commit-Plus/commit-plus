@@ -23,45 +23,103 @@ import MachO
 @main
 struct CommitCommand {
     @MainActor static func main() async {
+        RepositoryActionAudit.isDisabledForProcess = true
         let arguments = Array(CommandLine.arguments.dropFirst())
-        if arguments == ["--help"] || arguments == ["-h"] {
-            print("Usage: commit [<folder>]\nOpen the current folder's Git repository in Commit+. This does not create a commit.")
-            return
-        }
         do {
-            let directory = try RepositoryOpenRequest.directory(
-                arguments: arguments, currentDirectory: FileManager.default.currentDirectoryPath
+            let command = try CommitCLICommand.parse(
+                arguments: arguments,
+                currentDirectory: FileManager.default.currentDirectoryPath
             )
-            // Resolve the installed symlink to target this helper's app, including when several builds exist.
-            var capacity: UInt32 = 0
-            _NSGetExecutablePath(nil, &capacity)
-            var buffer = [CChar](repeating: 0, count: Int(capacity))
-            guard _NSGetExecutablePath(&buffer, &capacity) == 0 else {
-                throw RepositoryOpenError.message("Cannot locate the installed command.")
+            switch command {
+            case .help:
+                print(CommitCLICommand.usageText)
+                return
+
+            case .open(let directory):
+                let app = try locateHostApplication()
+                let runtime = makeGitRuntime(bundleIdentifier: app.bundleIdentifier)
+                let root = try await RepositoryPathResolver().root(at: directory, runtime: runtime)
+                let options = NSWorkspace.OpenConfiguration()
+                options.activates = true
+                _ = try await NSWorkspace.shared.open(
+                    [RepositoryOpenRequest.url(for: root)],
+                    withApplicationAt: app.applicationURL,
+                    configuration: options
+                )
+
+            case .mcp(let explicitDirectory, let workingDirectory):
+                let app = try locateHostApplication()
+                let defaults = UserDefaults(suiteName: app.bundleIdentifier) ?? .standard
+                let runtime = makeGitRuntime(bundleIdentifier: app.bundleIdentifier)
+                let gitService = GitStatusService(
+                    userDefaults: defaults,
+                    runtimeManager: runtime
+                )
+                let channel = AgentSocketClient(
+                    socketURL: AgentChannelConstants.socketURL(bundleIdentifier: app.bundleIdentifier),
+                    applicationURL: app.applicationURL
+                )
+                let backend = LiveMCPToolBackend(
+                    explicitDirectory: explicitDirectory,
+                    workingDirectory: workingDirectory,
+                    gitService: gitService,
+                    runtime: runtime,
+                    appDefaults: defaults,
+                    appChannel: channel
+                )
+                let server = MCPServer(
+                    backend: backend,
+                    serverVersion: app.version,
+                    readLine: MCPServer.makeStandardInputReader(),
+                    writeLine: MCPServer.makeStandardOutputWriter()
+                )
+                await server.run()
             }
-            let executable = URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath()
-            let application = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            guard application.pathExtension == "app", let bundle = Bundle(url: application),
-                  let identifier = bundle.bundleIdentifier else {
-                throw RepositoryOpenError.message("Cannot locate Commit+. Reinstall the command from Settings > General.")
-            }
-            let live = GitRuntimeConfiguration.live()
-            let configuration = GitRuntimeConfiguration(
-                applicationSupportDirectory: live.applicationSupportDirectory,
-                candidateSystemGitURLs: live.candidateSystemGitURLs,
-                manifest: live.manifest,
-                preferenceDefaults: UserDefaults(suiteName: identifier) ?? .standard,
-                preferenceKey: live.preferenceKey
-            )
-            let root = try await RepositoryPathResolver().root(at: directory, runtime: GitRuntimeManager(configuration: configuration))
-            let options = NSWorkspace.OpenConfiguration()
-            options.activates = true
-            _ = try await NSWorkspace.shared.open(
-                [RepositoryOpenRequest.url(for: root)], withApplicationAt: application, configuration: options
-            )
         } catch {
-            FileHandle.standardError.write(Data("commit: \(error.localizedDescription)\n".utf8))
+            let message = AgentOutputRedactor.redact(error.localizedDescription)
+            FileHandle.standardError.write(Data("commit: \(message)\n".utf8))
             exit(1)
         }
+    }
+
+    private struct HostApplication {
+        let applicationURL: URL
+        let bundleIdentifier: String
+        let version: String
+    }
+
+    private static func locateHostApplication() throws -> HostApplication {
+        // Resolve the installed symlink to target this helper's app, including when several builds exist.
+        var capacity: UInt32 = 0
+        _NSGetExecutablePath(nil, &capacity)
+        var buffer = [CChar](repeating: 0, count: Int(capacity))
+        guard _NSGetExecutablePath(&buffer, &capacity) == 0 else {
+            throw RepositoryOpenError.message("Cannot locate the installed command.")
+        }
+        let executable = URL(fileURLWithPath: String(cString: buffer)).resolvingSymlinksInPath()
+        let application = executable.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        guard application.pathExtension == "app",
+              let bundle = Bundle(url: application),
+              let identifier = bundle.bundleIdentifier else {
+            throw RepositoryOpenError.message("Cannot locate Commit+. Reinstall the command from Settings > General.")
+        }
+        let version = bundle.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+        return HostApplication(
+            applicationURL: application,
+            bundleIdentifier: identifier,
+            version: version
+        )
+    }
+
+    private static func makeGitRuntime(bundleIdentifier: String) -> GitRuntimeManager {
+        let live = GitRuntimeConfiguration.live()
+        let configuration = GitRuntimeConfiguration(
+            applicationSupportDirectory: live.applicationSupportDirectory,
+            candidateSystemGitURLs: live.candidateSystemGitURLs,
+            manifest: live.manifest,
+            preferenceDefaults: UserDefaults(suiteName: bundleIdentifier) ?? .standard,
+            preferenceKey: live.preferenceKey
+        )
+        return GitRuntimeManager(configuration: configuration)
     }
 }

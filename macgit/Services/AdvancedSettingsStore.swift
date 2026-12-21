@@ -23,7 +23,7 @@ import Foundation
 final class AdvancedSettingsStore: ObservableObject {
     static let shared = AdvancedSettingsStore()
 
-    static let verboseGitLoggingKey = "advanced.verboseGitLogging"
+    static let verboseGitLoggingKey = GitCommandLogStore.verboseGitLoggingKey
     private static let historyLoadSizeKey = "advanced.historyLoadSize"
     private static let diffSyntaxHighlightingKey = "advanced.diffSyntaxHighlighting"
 

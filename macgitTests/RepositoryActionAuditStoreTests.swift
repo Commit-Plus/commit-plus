@@ -141,6 +141,7 @@ final class RepositoryActionAuditStoreTests: XCTestCase {
         repository: String,
         title: String,
         origin: RepositoryActionAuditOrigin = .system,
+        actorName: String? = nil,
         status: RepositoryActionAuditStatus = .succeeded,
         output: String = ""
     ) -> RepositoryActionAuditRecord {
@@ -148,11 +149,107 @@ final class RepositoryActionAuditStoreTests: XCTestCase {
             repositoryPath: repository,
             title: title,
             origin: origin,
+            actorName: actorName,
             command: "fetch origin",
             output: output,
             status: status,
             finishedAt: .now,
             duration: 0.1
+        )
+    }
+
+    func testAgentOriginAndActorNamePersistInAuditStoreAndTaskLocal() async throws {
+        let store = RepositoryActionAuditStore(url: databaseURL, postsNotifications: false)
+        await store.record(record(
+            repository: "/repo/agent",
+            title: "Commit",
+            origin: .agent,
+            actorName: "Claude Code session 14:05",
+            output: "[main abc1234] Add feature"
+        ))
+        await store.record(record(
+            repository: "/repo/agent",
+            title: "Fetch origin",
+            origin: .system
+        ))
+
+        let summaries = await store.summaries(repositoryPath: "/repo/agent")
+        XCTAssertEqual(summaries.count, 2)
+        XCTAssertEqual(summaries[0].origin, .system)
+        XCTAssertNil(summaries[0].actorName)
+        XCTAssertEqual(summaries[1].origin, .agent)
+        XCTAssertEqual(summaries[1].actorName, "Claude Code session 14:05")
+
+        let loadedEntry = await store.entry(id: summaries[1].id)
+        let entry = try XCTUnwrap(loadedEntry)
+        XCTAssertEqual(entry.origin, .agent)
+        XCTAssertEqual(entry.actorName, "Claude Code session 14:05")
+
+        // Task-local $agentActor automatically sets origin to .agent and records actorName.
+        await RepositoryActionAudit.$agentActor.withValue("Codex session 09:15") {
+            await GitStatusService.recordAudit(
+                arguments: ["commit", "-m", "Agent change"],
+                directory: URL(fileURLWithPath: "/repo/tasklocal"),
+                startedAt: .now,
+                standardOutput: Data("[main 1234567] Agent change\n".utf8),
+                standardError: nil,
+                error: nil,
+                store: store
+            )
+        }
+        let taskLocalSummaries = await store.summaries(repositoryPath: "/repo/tasklocal")
+        XCTAssertEqual(taskLocalSummaries.count, 1)
+        XCTAssertEqual(taskLocalSummaries[0].origin, .agent)
+        XCTAssertEqual(taskLocalSummaries[0].actorName, "Codex session 09:15")
+    }
+
+    @MainActor
+    func testGitUndoActorPrefixesUndoAndRedoLabels() {
+        let repoURL = URL(fileURLWithPath: "/tmp/undo-actor-test", isDirectory: true)
+        let manager = GitUndoManager()
+        XCTAssertEqual(manager.undoTitle, "Undo Git Action")
+        XCTAssertEqual(manager.redoTitle, "Redo Git Action")
+
+        let userEntry = GitUndoEntryFactory.commit(
+            repositoryURL: repoURL,
+            oldHead: "aaa",
+            newHead: "bbb",
+            message: "User commit",
+            noVerify: false,
+            signOff: false
+        )
+        manager.register(userEntry)
+        XCTAssertEqual(manager.undoTitle, "Undo Commit")
+
+        let agentEntry = GitUndoEntryFactory.commit(
+            repositoryURL: repoURL,
+            oldHead: "bbb",
+            newHead: "ccc",
+            message: "Agent commit",
+            noVerify: false,
+            signOff: false,
+            actor: GitUndoActor(sessionID: "s1", displayName: "Claude Code")
+        )
+        manager.register(agentEntry)
+        XCTAssertEqual(manager.undoTitle, "Undo Claude Code: Commit")
+
+        let popped = manager.popForUndo()
+        XCTAssertEqual(popped?.actor?.sessionID, "s1")
+        if let popped {
+            manager.completeUndo(popped)
+        }
+        XCTAssertEqual(manager.redoTitle, "Redo Claude Code: Commit")
+        XCTAssertEqual(manager.undoTitle, "Undo Commit")
+    }
+
+    func testRedactedOutputHandlesDigitPrefixedSchemesAndLargeInputs() {
+        XCTAssertEqual(
+            RepositoryActionAudit.redactedOutput("9abc://u:p@h and x1https://user:tok@host/path"),
+            "9abc://<redacted>@h and x1https://<redacted>@host/path"
+        )
+        XCTAssertEqual(
+            RepositoryActionAudit.redactedOutput("123://u:p@h"),
+            "123://u:p@h"
         )
     }
 }

@@ -412,6 +412,12 @@ struct WorkingTreeCheckpointsView: View {
                             .padding(.horizontal, 7)
                             .padding(.vertical, 2)
                             .background(triggerColor(checkpoint.trigger).opacity(0.14), in: Capsule())
+                        if let sessionLabel = checkpoint.sessionLabel, !sessionLabel.isEmpty {
+                            Label(sessionLabel, systemImage: "sparkles")
+                                .font(.caption.weight(.medium))
+                                .foregroundStyle(.purple)
+                                .lineLimit(1)
+                        }
                     }
                     HStack(spacing: 10) {
                         Label(checkpoint.branchName ?? "Detached HEAD", systemImage: "arrow.triangle.branch")
@@ -964,6 +970,7 @@ struct WorkingTreeCheckpointsView: View {
         case .automatic: .secondary
         case .beforeRestore: .orange
         case .afterGitCommand: .red
+        case .agent: .purple
         }
     }
 
@@ -1011,6 +1018,14 @@ private struct CheckpointTimelineRow: View {
             .font(.caption)
             .foregroundStyle(.secondary)
 
+            if let sessionLabel = checkpoint.sessionLabel, !sessionLabel.isEmpty {
+                Text(sessionLabel)
+                    .font(.caption2)
+                    .foregroundStyle(.purple)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+            }
+
             HStack(spacing: 6) {
                 if isOldest {
                     Text("Baseline")
@@ -1052,6 +1067,7 @@ private struct CheckpointTimelineRow: View {
         case .automatic: .secondary
         case .beforeRestore: .orange
         case .afterGitCommand: .red
+        case .agent: .purple
         }
     }
 }

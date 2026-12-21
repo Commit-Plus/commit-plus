@@ -46,18 +46,4 @@ extension GitStatusService {
         if await inProgressOperation(in: repositoryURL) != nil { return true }
         return await isRebaseInProgress(in: repositoryURL)
     }
-
-    func isRebaseInProgress(in repositoryURL: URL) async -> Bool {
-        for gitPath in ["rebase-merge", "rebase-apply"] {
-            guard let output = try? await runGit(
-                arguments: ["rev-parse", "--path-format=absolute", "--git-path", gitPath],
-                in: repositoryURL
-            ) else { continue }
-            let path = output.trimmingCharacters(in: .whitespacesAndNewlines)
-            if !path.isEmpty, FileManager.default.fileExists(atPath: path) {
-                return true
-            }
-        }
-        return false
-    }
 }

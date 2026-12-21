@@ -25,6 +25,7 @@ struct RepositoryWindowReader: NSViewRepresentable {
     var repositoryURL: URL? = nil
     var allowsTabbing = true
     var alwaysShowsTabBar = false
+    var openInBackground = false
 
     func makeNSView(context: Context) -> WindowReaderView {
         repositoryWindowContext.repositoryURL = repositoryURL
@@ -34,6 +35,7 @@ struct RepositoryWindowReader: NSViewRepresentable {
             allowsTabbing: allowsTabbing
         )
         view.alwaysShowsTabBar = alwaysShowsTabBar
+        view.openInBackground = openInBackground
         return view
     }
 
@@ -43,6 +45,7 @@ struct RepositoryWindowReader: NSViewRepresentable {
         nsView.title = title
         nsView.allowsTabbing = allowsTabbing
         nsView.alwaysShowsTabBar = alwaysShowsTabBar
+        nsView.openInBackground = openInBackground
         nsView.configureWindow()
     }
 
@@ -62,6 +65,8 @@ struct RepositoryWindowReader: NSViewRepresentable {
         var title: String
         var allowsTabbing: Bool
         var alwaysShowsTabBar = false
+        var openInBackground = false
+        private var didOrderBackForBackgroundOpen = false
         /// The preference last applied to this window. Applying only changes
         /// leaves View > Show/Hide Tab Bar in charge in between.
         private var appliedTabBarPreference: Bool?
@@ -131,6 +136,12 @@ struct RepositoryWindowReader: NSViewRepresentable {
             }
             if window.titleVisibility != .hidden {
                 window.titleVisibility = .hidden
+            }
+            if openInBackground && !didOrderBackForBackgroundOpen {
+                didOrderBackForBackgroundOpen = true
+                if !NSApp.isActive {
+                    window.orderBack(nil)
+                }
             }
             // Deferred so AppKit is not changed during a SwiftUI update.
             DispatchQueue.main.async { [weak self] in

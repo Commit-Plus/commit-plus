@@ -198,6 +198,8 @@ struct MainWindowView: View {
     @State private var branchComparisonWindow = BranchComparisonWindowController()
     @State private var checkpointsWindow = CheckpointsWindowController()
     @State var checkpointController: RepositoryCheckpointController?
+    @State var agentRequestRegistrationToken: UUID?
+    @State var agentRestoreNotice: AgentRestoreNotice?
     @State private var pullPreselectedBranch: String? = nil
     @State var showingSearchModal = false
     @State private var repositorySettingsWindow = RepositorySettingsWindowController()
@@ -812,6 +814,16 @@ struct MainWindowView: View {
         ))
         .focusedSceneValue(\.gitFlowCommandState, gitFlowCommandState)
         .focusedSceneValue(\.customActionCommandState, customActionCommandState)
+        .focusedSceneValue(
+            \.repositoryWindowCommandState,
+            RepositoryWindowCommandState(
+                hasOpenRepository: true,
+                hasActiveOperation: operationProgress.activeOperation != nil,
+                allowsTabs: true,
+                undoTitle: undoManager.undoTitle,
+                redoTitle: undoManager.redoTitle
+            )
+        )
         .frame(minWidth: 1100 * appState.textSize.scale, minHeight: 600)
     }
 
@@ -970,6 +982,7 @@ struct MainWindowView: View {
                 await syncState?.waitForAutomaticFetchToFinish()
             }
             OpenRepositoryRegistry.shared.register(repositoryURL)
+            registerForAgentRequests()
             RepositoryWindowCloudSyncRegistry.shared.register(
                 cloudSyncRegistrationID,
                 upload: makePendingRepositoryChangesUpload()
@@ -992,6 +1005,7 @@ struct MainWindowView: View {
                 appendTranscript: false
             )
             repositoryAIChatController.windowWillClose()
+            unregisterForAgentRequests()
             OpenRepositoryRegistry.shared.unregister(repositoryURL)
             if windowContext.checkpointController === checkpointController {
                 windowContext.checkpointController = nil

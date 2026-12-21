@@ -307,12 +307,6 @@ extension GitStatusService {
         )
     }
 
-    func tipHash(for ref: String, in repositoryURL: URL) async -> String? {
-        let output = (try? await runGit(arguments: ["rev-parse", "\(ref)^{commit}"], in: repositoryURL))?.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let output = output, !output.isEmpty else { return nil }
-        return output
-    }
-
     func aheadBehindCount(in repositoryURL: URL) async -> (ahead: Int, behind: Int) {
         // Pull and Push badges describe only the checked-out branch. Prefer
         // the configured upstream, falling back to an unambiguous matching

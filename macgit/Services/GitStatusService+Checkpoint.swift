@@ -31,6 +31,7 @@ extension GitStatusService {
         in repositoryURL: URL,
         trigger: WorkingTreeCheckpointTrigger,
         label: String? = nil,
+        sessionLabel: String? = nil,
         deduplicate: Bool = true,
         capturedAt: Date = Date(),
         maxUntrackedFileSizeBytes: Int64 = GitStatusService.defaultMaxUntrackedFileSizeBytes
@@ -49,6 +50,9 @@ extension GitStatusService {
             }
 
             let trimmedLabel = label.flatMap { value -> String? in
+                value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : value
+            }
+            let trimmedSessionLabel = sessionLabel.flatMap { value -> String? in
                 value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : value
             }
 
@@ -78,6 +82,7 @@ extension GitStatusService {
             let metadata = WorkingTreeCheckpointMetadata(
                 trigger: trigger,
                 label: trimmedLabel,
+                sessionLabel: trimmedSessionLabel,
                 branchName: trees.branchName,
                 headHash: trees.headHash,
                 indexTreeHash: trees.indexTreeHash,
@@ -117,6 +122,7 @@ extension GitStatusService {
                 branchName: trees.branchName,
                 trigger: trigger,
                 label: trimmedLabel,
+                sessionLabel: trimmedSessionLabel,
                 skippedPaths: trees.skippedPaths,
                 capturedAt: Date(timeIntervalSince1970: floor(capturedAt.timeIntervalSince1970))
             )
@@ -254,6 +260,7 @@ extension GitStatusService {
                 branchName: metadata.branchName,
                 trigger: metadata.trigger,
                 label: metadata.label,
+                sessionLabel: metadata.sessionLabel,
                 skippedPaths: metadata.skippedPaths,
                 capturedAt: Date(timeIntervalSince1970: timestamp)
             ))
@@ -660,7 +667,7 @@ extension GitStatusService {
         return "Before restoring \(target.shortCommitHash)"
     }
 
-    private func isBisectInProgress(in repositoryURL: URL) async -> Bool {
+    func isBisectInProgress(in repositoryURL: URL) async -> Bool {
         await RepositoryActionAudit.$isSuppressed.withValue(true) {
             guard let data = try? await runGitRaw(
                 arguments: ["--no-optional-locks", "rev-parse", "--path-format=absolute", "--git-path", "BISECT_LOG"],

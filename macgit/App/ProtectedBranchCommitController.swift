@@ -16,6 +16,46 @@ final class ProtectedBranchCommitController: ObservableObject {
         case newBranch(String)
     }
 
+    enum NonInteractiveCheckResult: Equatable, Sendable {
+        case allowed
+        case protected(branch: String, remoteBranch: String)
+    }
+
+    /// Checks whether the current branch is protected on its remote without showing any UI sheet.
+    /// Honors `settings.skipProtectedBranchCommitWarnings` and fails open when no provider check is available.
+    func checkNonInteractive(
+        repositoryURL: URL,
+        settings: RepoSettings,
+        credentials: GitProviderCredentialResolver
+    ) async -> NonInteractiveCheckResult {
+        guard !settings.skipProtectedBranchCommitWarnings else { return .allowed }
+        let git = GitStatusService.shared
+        guard let branch = await git.currentBranch(in: repositoryURL), !branch.isEmpty else { return .allowed }
+        let remotes = await git.remotes(in: repositoryURL)
+        guard !remotes.isEmpty else { return .allowed }
+        let upstream = await git.upstreamBranch(for: branch, in: repositoryURL)
+        guard let target = Self.target(
+            branch: branch,
+            upstream: upstream,
+            remotes: remotes,
+            preferredRemote: settings.defaultRemoteName
+        ) else { return .allowed }
+        let remoteURL = await git.remoteURL(remote: target.remote, in: repositoryURL)
+        guard let identity = credentials.remoteIdentity(for: remoteURL) else { return .allowed }
+        let matching = credentials.accounts.filter {
+            $0.provider == identity.provider
+                && $0.hostURL.host()?.lowercased() == identity.hostURL.host()?.lowercased()
+                && ($0.transportProtocol == .https || !$0.scopes.isEmpty)
+        }
+        let preferenceKey = GitProviderAccountPreferenceKey.make(for: identity)
+        let preferredID = credentials.preferredAccountIDsByRemoteIdentity[preferenceKey]
+        let account = matching.first { $0.id == preferredID } ?? (matching.count == 1 ? matching.first : nil)
+        let token = account.flatMap { try? credentials.tokenVault.readToken(for: $0) }
+        let status = await BranchProtectionService().status(branch: target.branch, identity: identity, token: token)
+        guard status == .protected else { return .allowed }
+        return .protected(branch: branch, remoteBranch: "\(target.remote)/\(target.branch)")
+    }
+
     @Published var warning: Warning?
     private var continuation: CheckedContinuation<Decision, Never>?
     private var isChecking = false

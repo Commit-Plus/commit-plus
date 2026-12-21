@@ -469,6 +469,129 @@ final class GitCheckpointIntegrationTests: XCTestCase {
         )
     }
 
+    // MARK: - Agent trigger and session trailer
+
+    func testAgentCheckpointTrailerRoundTripAndUnknownTriggerFallback() {
+        let original = WorkingTreeCheckpointMetadata(
+            trigger: .agent,
+            label: "Before refactor",
+            sessionLabel: "Claude Code session 14:05",
+            branchName: "main",
+            headHash: "0123456789abcdef0123456789abcdef01234567",
+            indexTreeHash: "fedcba9876543210fedcba9876543210fedcba98",
+            skippedPaths: []
+        )
+        let message = original.encodeCommitMessage()
+        XCTAssertTrue(message.contains("Checkpoint-Trigger: agent"))
+        XCTAssertTrue(message.contains("Checkpoint-Session: Claude Code session 14:05"))
+        XCTAssertEqual(WorkingTreeCheckpointMetadata.decode(fromCommitMessage: message), original)
+
+        // Unknown trigger or unknown extra trailer must not crash older/newer parsers.
+        let unknownTriggerMessage = """
+        Commit+ checkpoint (future)
+
+        Checkpoint-Trigger: future-trigger
+        Checkpoint-Label: Future label
+        Checkpoint-Future-Field: some value
+        """
+        XCTAssertNil(WorkingTreeCheckpointMetadata.decode(fromCommitMessage: unknownTriggerMessage))
+
+        let knownWithUnknownTrailer = """
+        Commit+ checkpoint: Hello
+
+        Checkpoint-Trigger: agent
+        Checkpoint-Label: Hello
+        Checkpoint-Session: Codex session 09:30
+        Checkpoint-Unknown-Trailer: ignored value
+        """
+        let decodedKnown = WorkingTreeCheckpointMetadata.decode(fromCommitMessage: knownWithUnknownTrailer)
+        XCTAssertEqual(decodedKnown?.trigger, .agent)
+        XCTAssertEqual(decodedKnown?.label, "Hello")
+        XCTAssertEqual(decodedKnown?.sessionLabel, "Codex session 09:30")
+
+        // parseForEachRefCheckpoints skips unknown-trigger entries while keeping valid ones.
+        let combined = [
+            GitStatusService.checkpointRefPrefix + "1",
+            String(repeating: "1", count: 40),
+            String(repeating: "2", count: 40),
+            "1700000001",
+            unknownTriggerMessage,
+            GitStatusService.checkpointRefPrefix + "2",
+            String(repeating: "3", count: 40),
+            String(repeating: "4", count: 40),
+            "1700000002",
+            message
+        ].joined(separator: "\u{0}") + "\u{0}"
+        let parsed = GitStatusService.parseForEachRefCheckpoints(Data(combined.utf8))
+        XCTAssertEqual(parsed.count, 1)
+        XCTAssertEqual(parsed[0].id, "2")
+        XCTAssertEqual(parsed[0].trigger, .agent)
+        XCTAssertEqual(parsed[0].sessionLabel, "Claude Code session 14:05")
+    }
+
+    func testAgentCheckpointCaptureRoundTripsAndPrunesLikeAutomatic() async throws {
+        let repoURL = try makeTempRepo()
+        let now = Date(timeIntervalSince1970: 1_700_200_000)
+
+        let manualOpt = try await GitStatusService.shared.captureCheckpoint(
+            in: repoURL,
+            trigger: .manual,
+            label: "User bookmark",
+            deduplicate: false,
+            capturedAt: now.addingTimeInterval(-10 * 24 * 3600)
+        )
+        let manual = try XCTUnwrap(manualOpt)
+
+        let oldAgentOpt = try await GitStatusService.shared.captureCheckpoint(
+            in: repoURL,
+            trigger: .agent,
+            label: "Before Claude Code session 14:05",
+            sessionLabel: "Claude Code session 14:05",
+            deduplicate: false,
+            capturedAt: now.addingTimeInterval(-10 * 24 * 3600)
+        )
+        let oldAgent = try XCTUnwrap(oldAgentOpt)
+        XCTAssertEqual(oldAgent.trigger, .agent)
+        XCTAssertEqual(oldAgent.sessionLabel, "Claude Code session 14:05")
+        XCTAssertTrue(oldAgent.trigger.isAutoPrunable)
+
+        let recentAgent1Opt = try await GitStatusService.shared.captureCheckpoint(
+            in: repoURL,
+            trigger: .agent,
+            label: "Before refactor",
+            sessionLabel: "Codex session 15:00",
+            deduplicate: false,
+            capturedAt: now.addingTimeInterval(-200)
+        )
+        let recentAgent1 = try XCTUnwrap(recentAgent1Opt)
+        let recentAgent2Opt = try await GitStatusService.shared.captureCheckpoint(
+            in: repoURL,
+            trigger: .agent,
+            label: "After refactor",
+            sessionLabel: "Codex session 15:00",
+            deduplicate: false,
+            capturedAt: now.addingTimeInterval(-100)
+        )
+        let recentAgent2 = try XCTUnwrap(recentAgent2Opt)
+
+        let listedBeforePrune = try await GitStatusService.shared.listCheckpoints(in: repoURL)
+        let listedRecent = try XCTUnwrap(listedBeforePrune.first { $0.id == recentAgent2.id })
+        XCTAssertEqual(listedRecent.trigger, .agent)
+        XCTAssertEqual(listedRecent.sessionLabel, "Codex session 15:00")
+
+        let policy = WorkingTreeCheckpointRetentionPolicy(maxAutoCheckpoints: 1, maxAge: 24 * 3600)
+        let pruned = try await GitStatusService.shared.pruneCheckpoints(
+            in: repoURL,
+            policy: policy,
+            protectedRefs: [],
+            now: now
+        )
+        XCTAssertEqual(Set(pruned), Set([oldAgent.ref, recentAgent1.ref]))
+
+        let remaining = try await GitStatusService.shared.listCheckpoints(in: repoURL)
+        XCTAssertEqual(Set(remaining.map(\.ref)), Set([manual.ref, recentAgent2.ref]))
+    }
+
     private func makeEmptyTempRepo() throws -> URL {
         let repoURL = FileManager.default.temporaryDirectory
             .appendingPathComponent("macgit-checkpoint-test-\(UUID().uuidString)", isDirectory: true)

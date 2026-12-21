@@ -18,29 +18,66 @@
 
 import Foundation
 
+nonisolated struct ParsedRepositoryOpenRequest: Equatable, Sendable {
+    let repositoryURL: URL
+    let background: Bool
+}
+
 nonisolated enum RepositoryOpenRequest {
     static func recognizes(_ url: URL) -> Bool {
         url.scheme == "macgit" && url.host == "open-repository"
     }
 
-    static func repositoryURL(from url: URL) throws -> URL {
+    static func parse(_ url: URL) throws -> ParsedRepositoryOpenRequest {
         guard recognizes(url),
               let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               components.user == nil, components.password == nil, components.port == nil,
               components.path.isEmpty, components.fragment == nil,
-              let items = components.queryItems, items.count == 1,
-              items[0].name == "path", let path = items[0].value,
-              path.hasPrefix("/"), !path.contains("\0") else {
+              let items = components.queryItems, !items.isEmpty else {
             throw RepositoryOpenError.message("Invalid repository URL. Expected an absolute folder path.")
         }
-        return URL(fileURLWithPath: path, isDirectory: true)
+        var foundPath: String?
+        var background: Bool?
+        for item in items {
+            switch item.name {
+            case "path":
+                guard foundPath == nil, let value = item.value,
+                      value.hasPrefix("/"), !value.contains("\0") else {
+                    throw RepositoryOpenError.message("Invalid repository URL. Expected an absolute folder path.")
+                }
+                foundPath = value
+            case "background":
+                guard background == nil, let value = item.value,
+                      value == "1" || value == "0" else {
+                    throw RepositoryOpenError.message("Invalid repository URL. Expected an absolute folder path.")
+                }
+                background = (value == "1")
+            default:
+                throw RepositoryOpenError.message("Invalid repository URL. Expected an absolute folder path.")
+            }
+        }
+        guard let path = foundPath else {
+            throw RepositoryOpenError.message("Invalid repository URL. Expected an absolute folder path.")
+        }
+        return ParsedRepositoryOpenRequest(
+            repositoryURL: URL(fileURLWithPath: path, isDirectory: true),
+            background: background ?? false
+        )
     }
 
-    static func url(for repositoryURL: URL) -> URL {
+    static func repositoryURL(from url: URL) throws -> URL {
+        try parse(url).repositoryURL
+    }
+
+    static func url(for repositoryURL: URL, background: Bool = false) -> URL {
         var components = URLComponents()
         components.scheme = "macgit"
         components.host = "open-repository"
-        components.queryItems = [URLQueryItem(name: "path", value: repositoryURL.path)]
+        var queryItems = [URLQueryItem(name: "path", value: repositoryURL.path)]
+        if background {
+            queryItems.append(URLQueryItem(name: "background", value: "1"))
+        }
+        components.queryItems = queryItems
         return components.url!
     }
 

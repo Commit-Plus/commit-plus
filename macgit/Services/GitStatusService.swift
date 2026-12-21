@@ -625,6 +625,7 @@ actor GitStatusService {
         startedAt: Date,
         result: Result<GitProcessResult, Error>
     ) async {
+        guard !RepositoryActionAudit.isDisabledForProcess else { return }
         await Self.recordAudit(
             arguments: arguments,
             directory: directory,
@@ -642,10 +643,12 @@ actor GitStatusService {
         standardOutput: Data?,
         standardError: Data?,
         error: Error?,
-        store: RepositoryActionAuditStore = .shared
+        store: RepositoryActionAuditStore? = nil
     ) async {
-        guard !RepositoryActionAudit.isSuppressed,
+        guard !RepositoryActionAudit.isDisabledForProcess,
+              !RepositoryActionAudit.isSuppressed,
               RepositoryActionAudit.isAuditable(arguments: arguments) else { return }
+        let auditStore = store ?? .shared
         let status: RepositoryActionAuditStatus
         let output: String
         if let error {
@@ -660,10 +663,11 @@ actor GitStatusService {
                 .filter { !$0.isEmpty }
                 .joined(separator: "\n")
         }
-        await store.record(RepositoryActionAuditRecord(
+        await auditStore.record(RepositoryActionAuditRecord(
             repositoryPath: directory.standardizedFileURL.path,
             title: RepositoryActionAudit.title(arguments: arguments),
-            origin: RepositoryActionAudit.origin,
+            origin: RepositoryActionAudit.effectiveOrigin,
+            actorName: RepositoryActionAudit.agentActor,
             command: RepositoryActionAudit.displayCommand(arguments: arguments),
             output: RepositoryActionAudit.redactedOutput(output),
             status: status,

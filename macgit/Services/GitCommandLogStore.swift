@@ -21,6 +21,8 @@ import Foundation
 actor GitCommandLogStore {
     static let shared = GitCommandLogStore()
 
+    nonisolated static let verboseGitLoggingKey = "advanced.verboseGitLogging"
+
     static var logsDirectoryURL: URL {
         FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("Logs/Commit+", isDirectory: true)
@@ -49,7 +51,7 @@ actor GitCommandLogStore {
         duration: TimeInterval,
         error: Error?
     ) {
-        guard userDefaults.bool(forKey: AdvancedSettingsStore.verboseGitLoggingKey) else {
+        guard userDefaults.bool(forKey: Self.verboseGitLoggingKey) else {
             return
         }
 

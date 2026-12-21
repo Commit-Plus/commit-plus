@@ -35,11 +35,30 @@ final class RepositoryWindowContext {
     }
 
     static func reserveOpening(_ url: URL) -> Bool {
-        pendingRepositories.insert(url).inserted
+        pendingRepositories.insert(url.resolvingSymlinksInPath().standardizedFileURL).inserted
+    }
+
+    static func releaseOpeningReservation(for url: URL) {
+        pendingRepositories.remove(url.resolvingSymlinksInPath().standardizedFileURL)
+    }
+
+    static func claimOpeningIfNeeded(for url: URL) -> Bool {
+        let canonical = url.resolvingSymlinksInPath().standardizedFileURL
+        guard !hasOpenRepository(at: canonical) else { return false }
+        return reserveOpening(canonical)
     }
 
     init() {
         Self.contexts.add(self)
+    }
+
+    static func hasOpenRepository(at url: URL) -> Bool {
+        let canonical = url.resolvingSymlinksInPath().standardizedFileURL
+        return contexts.allObjects.contains {
+            $0.repositoryURL?.resolvingSymlinksInPath().standardizedFileURL == canonical
+                && ($0.window?.isVisible == true || $0.window?.isMiniaturized == true
+                    || $0.window?.tabGroup?.windows.contains(where: { $0.isVisible || $0.isMiniaturized }) == true)
+        }
     }
 
     static func focusRepository(at url: URL) -> Bool {

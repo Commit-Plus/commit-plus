@@ -4,22 +4,27 @@ import SwiftUI
 /// A banner shown in the repository window's banner stack.
 enum RepositoryBanner: Identifiable {
     case inProgressOperation(GitInProgressOperation)
+    case agentRestore(AgentRestoreNotice)
     case appNotification(AppNotification)
 
     var id: String {
         switch self {
         case .inProgressOperation: "inProgressOperation"
+        case .agentRestore(let notice): "agentRestore|\(notice.id.uuidString)"
         case .appNotification(let notification): "appNotification|\(notification.id)"
         }
     }
 }
 
 extension MainWindowView {
-    /// Blocking repository state first, then announcements.
+    /// Blocking repository state first, then agent notices, then announcements.
     var repositoryBanners: [RepositoryBanner] {
         var banners: [RepositoryBanner] = []
         if let operation = syncState.inProgressOperation {
             banners.append(.inProgressOperation(operation))
+        }
+        if let notice = agentRestoreNotice {
+            banners.append(.agentRestore(notice))
         }
         banners += appNotificationController.bannerNotifications(for: repositoryURL).map(RepositoryBanner.appNotification)
         return banners
@@ -35,6 +40,18 @@ extension MainWindowView {
                 onContinue: { Task { await continueInProgressOperation(operation) } },
                 onSkip: { Task { await skipInProgressOperation(operation) } },
                 onAbort: { Task { await abortInProgressOperation(operation) } }
+            )
+        case .agentRestore(let notice):
+            AgentRestoreBanner(
+                notice: notice,
+                canUndo: undoManager.canUndo,
+                onUndo: {
+                    agentRestoreNotice = nil
+                    handleGitUndoMenuAction(.undo)
+                },
+                onDismiss: {
+                    agentRestoreNotice = nil
+                }
             )
         case .appNotification(let notification):
             BranchCleanupBanner(
@@ -113,6 +130,38 @@ extension MainWindowView {
             )
             syncState.errorMessage = error.localizedDescription
             syncState.showingError = true
+        }
+    }
+}
+
+private struct AgentRestoreBanner: View {
+    let notice: AgentRestoreNotice
+    let canUndo: Bool
+    let onUndo: () -> Void
+    let onDismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "sparkles")
+                .foregroundStyle(.purple)
+            Text("\(notice.agentName) restored checkpoint \"\(notice.checkpointTitle)\" (\(notice.restoredCount) file\(notice.restoredCount == 1 ? "" : "s")).")
+                .font(.callout)
+                .lineLimit(2)
+            Spacer(minLength: 8)
+            if canUndo {
+                Button("Undo", action: onUndo)
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+            }
+            Button("Dismiss", systemImage: "xmark", action: onDismiss)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.borderless)
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 8)
+        .background(Color.purple.opacity(0.08))
+        .overlay(alignment: .bottom) {
+            Divider()
         }
     }
 }
