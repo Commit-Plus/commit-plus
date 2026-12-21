@@ -36,11 +36,15 @@ The application SHALL store checkpoints inside the repository's own Git data und
 - **THEN** they do not appear as branches, tags, or stashes anywhere in the application
 
 ### Requirement: Create a checkpoint on demand
-The application SHALL let the user create a checkpoint of the current repository window's worktree, with an optional label, from the Repository menu and a keyboard shortcut.
+The application SHALL let the user create a checkpoint of the current repository window's worktree, with an optional label, from the Repository menu, a keyboard shortcut, and a repository header button that the user can hide.
 
 #### Scenario: Manual checkpoint with label
 - **WHEN** the user chooses Create Checkpoint and enters the label "Before agent run"
 - **THEN** a manual checkpoint with that label appears at the top of the timeline
+
+#### Scenario: Header button
+- **WHEN** the user clicks Checkpoint in the repository header
+- **THEN** the Create Checkpoint sheet opens for that window's repository
 
 #### Scenario: Command targets the key window
 - **WHEN** two repository windows are open and the user creates a checkpoint
@@ -65,6 +69,21 @@ While automatic checkpoints are enabled and a repository window is open, the app
 - **WHEN** only ignored files or files inside the Git directory change
 - **THEN** no automatic checkpoint is captured
 
+### Requirement: Capture checkpoints after external Git commands
+While automatic checkpoints are enabled, the application SHALL watch `HEAD` and its reflog and, when a Git command not run by Commit+ (reset, checkout, rebase, merge, or pull) replaces working-tree files, SHALL capture an "after Git command" checkpoint labeled with that command without waiting for the normal settle period, and SHALL point the user to the previous checkpoint.
+
+#### Scenario: External hard reset
+- **WHEN** a terminal runs `git reset --hard` in an open repository
+- **THEN** an "after Git command" checkpoint labeled with the reset is captured, and the previous checkpoint still holds the files from before the reset
+
+#### Scenario: Git commands run by Commit+
+- **WHEN** Commit+ itself checks out a branch or resets
+- **THEN** no "after Git command" checkpoint is captured
+
+#### Scenario: Commands that do not rewrite files
+- **WHEN** an external `git commit` moves `HEAD`
+- **THEN** no "after Git command" checkpoint is captured
+
 ### Requirement: Do not duplicate identical checkpoints
 The application SHALL NOT capture an automatic checkpoint when the working tree and index are identical to the most recent checkpoint of the same worktree.
 
@@ -84,7 +103,7 @@ The application SHALL provide a global setting, enabled by default, and a per-re
 - **THEN** no automatic checkpoints are captured in any repository, and Create Checkpoint still works
 
 ### Requirement: Show a checkpoint timeline
-The application SHALL show, per repository window, the checkpoints of that window's worktree, newest first, with capture time, trigger (manual, automatic, or before restore), label, branch at capture time, and changed-file and line statistics relative to the previous checkpoint.
+The application SHALL show, per repository window, the checkpoints of that window's worktree, newest first, with capture time, trigger (manual, automatic, after Git command, or before restore), label, branch at capture time, and changed-file and line statistics relative to the previous checkpoint.
 
 #### Scenario: Opening the timeline
 - **WHEN** the user opens Checkpoints in a repository window
@@ -95,7 +114,7 @@ The application SHALL show, per repository window, the checkpoints of that windo
 - **THEN** each window shows only the checkpoints captured for its own worktree
 
 ### Requirement: Compare checkpoints
-The application SHALL show the file-level diff between a selected checkpoint and either the current working tree or the previous checkpoint.
+The application SHALL show the file-level diff between a selected checkpoint and the current working tree, the previous checkpoint, or any other checkpoint of the same worktree, chosen from a single menu.
 
 #### Scenario: Compare with current working tree
 - **WHEN** the user selects a checkpoint and chooses to compare with the working tree
@@ -104,6 +123,10 @@ The application SHALL show the file-level diff between a selected checkpoint and
 #### Scenario: Compare with previous checkpoint
 - **WHEN** the user selects a checkpoint that has an earlier checkpoint
 - **THEN** the user can view what changed between the two
+
+#### Scenario: Compare two arbitrary checkpoints
+- **WHEN** the user selects a checkpoint and chooses another checkpoint in the comparison menu
+- **THEN** the diff from the older of the two to the newer one is shown
 
 ### Requirement: Restore from a checkpoint
 The application SHALL restore either all files or selected files of the working tree to their content in a checkpoint, creating files that existed in it and deleting files that did not exist in it within the restored scope, without moving `HEAD` or any branch.
@@ -143,7 +166,7 @@ The application SHALL refuse to restore while a merge, rebase, cherry-pick, reve
 - **THEN** the restore is refused with a message asking the user to finish or abort the rebase first
 
 ### Requirement: Prune and delete checkpoints
-The application SHALL automatically prune automatic and before-restore checkpoints older than the retention age or beyond the retention count per worktree, SHALL keep manual checkpoints until the user deletes them, and SHALL let the user delete any checkpoint.
+The application SHALL automatically prune automatic, after-Git-command, and before-restore checkpoints older than the retention age or beyond the retention count per worktree, SHALL keep manual checkpoints until the user deletes them, and SHALL let the user delete any checkpoint.
 
 #### Scenario: Retention count exceeded
 - **WHEN** a new automatic checkpoint makes the worktree exceed the retention count
