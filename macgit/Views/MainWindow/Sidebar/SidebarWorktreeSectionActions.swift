@@ -19,6 +19,7 @@ import Foundation
 
 struct SidebarWorktreeSectionActions {
     let toggleSection: () -> Void
+    let showDashboard: () -> Void
     let prepareCreate: () -> Void
     let confirmPrune: () -> Void
     let select: (WorktreeEntry) -> Void

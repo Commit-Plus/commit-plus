@@ -88,6 +88,26 @@ indirect enum GitUndoOperation: Equatable {
         restoreIndex: Bool,
         expectedWorktreeTree: String?
     )
+    /// Recreates a worktree discarded from the Worktree Dashboard: its branch at `tip`, the worktree
+    /// folder at `path`, the uncommitted files from `snapshot` and its label. Deletes the safety `ref`.
+    case restoreDiscardedWorktree(
+        path: URL,
+        branch: String?,
+        base: String?,
+        tip: String,
+        snapshot: String?,
+        label: String?,
+        ref: String
+    )
+    /// Discards the worktree again (redo): refuses unless its HEAD and files still match what
+    /// `restoreDiscardedWorktree` brought back, and re-creates the safety `ref`.
+    case discardWorktree(
+        path: URL,
+        branch: String?,
+        tip: String,
+        snapshot: String?,
+        ref: String
+    )
 }
 
 private extension GitUndoOperation {
@@ -265,6 +285,52 @@ enum GitUndoEntryFactory {
                 scope: result.scope,
                 restoreIndex: result.restoredIndex,
                 expectedWorktreeTree: result.beforeRestoreCheckpoint.worktreeTreeHash
+            )
+        )
+    }
+
+    /// Undo for a merge, rebase, squash or cherry-pick landed from the Worktree Dashboard. Both
+    /// directions check the worktree's HEAD and working tree first, and move HEAD between the two
+    /// recorded commits, so redo reproduces exactly what the action produced.
+    static func worktreeLand(_ success: WorktreeLandSuccess, actor: GitUndoActor? = nil) -> GitUndoEntry {
+        GitUndoEntry(
+            repositoryURL: success.worktree,
+            label: success.label,
+            actor: actor,
+            undoOperation: .sequence([
+                .requireCleanWorkingTree,
+                .requireHead(success.newHead),
+                .resetHead(target: success.oldHead, mode: .hard, expectedHead: success.newHead)
+            ]),
+            redoOperation: .sequence([
+                .requireCleanWorkingTree,
+                .requireHead(success.oldHead),
+                .resetHead(target: success.newHead, mode: .hard, expectedHead: success.oldHead)
+            ])
+        )
+    }
+
+    static func worktreeDiscard(_ success: WorktreeDiscardSuccess, actor: GitUndoActor? = nil) -> GitUndoEntry {
+        let name = success.label ?? success.branch ?? success.path.lastPathComponent
+        return GitUndoEntry(
+            repositoryURL: success.mainWorktree,
+            label: "Discard worktree \(name)",
+            actor: actor,
+            undoOperation: .restoreDiscardedWorktree(
+                path: success.path,
+                branch: success.branch,
+                base: success.base,
+                tip: success.tip,
+                snapshot: success.snapshot,
+                label: success.label,
+                ref: success.ref
+            ),
+            redoOperation: .discardWorktree(
+                path: success.path,
+                branch: success.branch,
+                tip: success.tip,
+                snapshot: success.snapshot,
+                ref: success.ref
             )
         )
     }

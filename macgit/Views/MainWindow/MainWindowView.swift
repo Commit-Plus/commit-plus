@@ -731,6 +731,10 @@ struct MainWindowView: View {
             .onReceive(NotificationCenter.default.publisher(for: .advancedClearSessionCaches)) { _ in
                 pullRequestController.clearSessionCaches()
             }
+            .onReceive(NotificationCenter.default.publisher(for: .showWorktreeDashboard)) { notification in
+                guard windowContext.owns(notification) else { return }
+                openWorktreeDashboard()
+            }
             .modifier(CheckpointWindowCommandsModifier(
                 windowContext: windowContext,
                 isBlocked: operationProgress.activeOperation != nil,
@@ -1037,6 +1041,56 @@ struct MainWindowView: View {
             syncState: syncState,
             performGitUndo: { handleGitUndoMenuAction(.undo) }
         )
+    }
+
+    /// Opens the repository's Worktree Dashboard (Pro). Free accounts see the upgrade prompt instead.
+    func openWorktreeDashboard() {
+        let accessDecision = featureAccessController.decision(
+            for: .worktreeDashboard,
+            entitlement: accountController.featureEntitlement
+        )
+        guard accessDecision.isAllowed else {
+            presentFeatureAccessAccountAction(for: .worktreeDashboard)
+            return
+        }
+        let url = repositoryURL
+        let opener = windowContext.window
+        let manager = undoManager
+        Task { @MainActor in
+            guard let commonDirectory = try? await GitStatusService.shared.gitCommonDirectory(in: url) else {
+                syncState.showError("Could not read this repository's worktrees.")
+                return
+            }
+            WorktreeDashboardWindowController.show(
+                commonDirectory: commonDirectory,
+                openerWindow: opener,
+                makeController: {
+                    WorktreeDashboardController(
+                        repositoryURL: url,
+                        undoManager: manager,
+                        isPlanAllowed: {
+                            featureAccessController.decision(
+                                for: .worktreeDashboard,
+                                entitlement: accountController.featureEntitlement
+                            ).isAllowed
+                        },
+                        onRequireUpgrade: {
+                            opener?.makeKeyAndOrderFront(nil)
+                            presentFeatureAccessAccountAction(for: .worktreeDashboard)
+                        },
+                        onConflictHandover: { target in
+                            let canonical = target.resolvingSymlinksInPath().standardizedFileURL
+                            if !RepositoryWindowContext.focusRepository(at: canonical) {
+                                openWorktreeInNewWindow(at: target)
+                            }
+                        }
+                    )
+                },
+                undoManager: manager,
+                performGitUndo: { handleGitUndoMenuAction($0, report: $1) },
+                openWorktreeWindow: { openWorktreeInNewWindow(at: $0) }
+            )
+        }
     }
 
     private func presentPromotionIfAvailable() async {
@@ -1374,6 +1428,7 @@ struct MainWindowView: View {
             onRequestOpenWorktree: { path in
                 openWorktreeInNewWindow(at: path)
             },
+            onRequestShowWorktreeDashboard: openWorktreeDashboard,
             onRequestOpenWorktreeInTerminal: { path in
                 openWorktreeInTerminal(at: path)
             },
@@ -1960,7 +2015,7 @@ struct MainWindowView: View {
             }
         case .privateRepositories, .gitLFS, .aiCommitMessage, .repositoryChat, .repositoryAIActions,
              .aiConflictResolution, .aiBringYourOwnKey, .multipleProviderAccounts, .branchMergeDetection,
-             .jiraIssues, .checkpoints, .extendedCheckpointRetention:
+             .jiraIssues, .checkpoints, .extendedCheckpointRetention, .worktreeDashboard:
             break
         }
     }

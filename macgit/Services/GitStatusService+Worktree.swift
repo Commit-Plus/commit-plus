@@ -284,6 +284,9 @@ extension GitStatusService {
         let head: String
         let branch: String?
         let isLocked: Bool
+        var isPrunable = false
+        var isDetached = false
+        var isBare = false
     }
 
     func parseWorktreePorcelain(_ output: String) -> [ParsedWorktree] {
@@ -292,6 +295,9 @@ extension GitStatusService {
         var head = ""
         var branch: String?
         var isLocked = false
+        var isPrunable = false
+        var isDetached = false
+        var isBare = false
 
         func flushCurrentEntry() {
             guard let path else { return }
@@ -300,7 +306,10 @@ extension GitStatusService {
                     path: path,
                     head: String(head.prefix(7)),
                     branch: branch,
-                    isLocked: isLocked
+                    isLocked: isLocked,
+                    isPrunable: isPrunable,
+                    isDetached: isDetached,
+                    isBare: isBare
                 )
             )
         }
@@ -314,6 +323,9 @@ extension GitStatusService {
                 head = ""
                 branch = nil
                 isLocked = false
+                isPrunable = false
+                isDetached = false
+                isBare = false
                 continue
             }
 
@@ -323,6 +335,9 @@ extension GitStatusService {
                 head = ""
                 branch = nil
                 isLocked = false
+                isPrunable = false
+                isDetached = false
+                isBare = false
             } else if line.hasPrefix("HEAD ") {
                 head = String(line.dropFirst("HEAD ".count))
             } else if line.hasPrefix("branch ") {
@@ -330,6 +345,12 @@ extension GitStatusService {
                 branch = ref.hasPrefix("refs/heads/") ? String(ref.dropFirst("refs/heads/".count)) : ref
             } else if line == "locked" || line.hasPrefix("locked ") {
                 isLocked = true
+            } else if line == "prunable" || line.hasPrefix("prunable ") {
+                isPrunable = true
+            } else if line == "detached" {
+                isDetached = true
+            } else if line == "bare" {
+                isBare = true
             }
         }
 

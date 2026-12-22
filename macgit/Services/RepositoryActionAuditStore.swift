@@ -597,6 +597,18 @@ actor RepositoryActionAuditStore {
         return result
     }
 
+    /// The newest agent action recorded for one repository path, if any.
+    func latestAgentActivity(repositoryPath: String) -> (actorName: String?, finishedAt: Date)? {
+        var result: (actorName: String?, finishedAt: Date)?
+        try? execute(try database(), """
+            SELECT actor_name, finished_at FROM audit_entries
+            WHERE repository_path = ? AND origin = ? ORDER BY id DESC LIMIT 1
+            """, [.text(repositoryPath), .text(RepositoryActionAuditOrigin.agent.rawValue)]) { row in
+            result = (Self.optionalText(row, 0), Date(timeIntervalSince1970: sqlite3_column_double(row, 1)))
+        }
+        return result
+    }
+
     func entry(id: Int64) -> RepositoryActionAuditEntry? {
         var result: RepositoryActionAuditEntry?
         try? execute(try database(), """

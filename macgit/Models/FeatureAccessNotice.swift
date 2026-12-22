@@ -111,6 +111,8 @@ extension PlanFeature {
             "Checkpoints"
         case .extendedCheckpointRetention:
             "3-day checkpoint history"
+        case .worktreeDashboard:
+            "Worktree Dashboard"
         }
     }
 }

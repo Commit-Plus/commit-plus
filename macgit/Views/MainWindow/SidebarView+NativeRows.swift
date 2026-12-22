@@ -20,6 +20,7 @@ extension SidebarView {
                 row.menu = {
                     let menu = SidebarNativeMenu()
                     menu.item("Create Worktree", worktreeSectionActions.prepareCreate)
+                    menu.item(WorktreeHeaderAction.dashboard.rawValue, worktreeSectionActions.showDashboard)
                     menu.item(WorktreeHeaderAction.prune.rawValue, worktreeSectionActions.confirmPrune)
                     return menu
                 }
@@ -136,6 +137,7 @@ extension SidebarView {
             header(.worktrees, expanded: sectionStates.worktreesExpanded, accessory: "plus", label: "Worktree Actions") { view in
                 let menu = SidebarNativeMenu()
                 menu.item("Create Worktree", worktreeSectionActions.prepareCreate)
+                menu.item(WorktreeHeaderAction.dashboard.rawValue, worktreeSectionActions.showDashboard)
                 menu.item(WorktreeHeaderAction.prune.rawValue, worktreeSectionActions.confirmPrune)
                 menu.popUp(positioning: nil, at: NSPoint(x: 0, y: view.bounds.height), in: view)
             }

@@ -17,6 +17,7 @@ enum PlanFeature: String, CaseIterable, Hashable {
     case hostedIssues
     case checkpoints
     case extendedCheckpointRetention
+    case worktreeDashboard
 }
 
 /// What one plan gets for one feature.
@@ -66,6 +67,7 @@ struct FeatureAccessPolicy: Equatable {
         .checkpoints:              FeaturePlans(free: .yes,                        pro: .yes),
         // Free keeps automatic checkpoints for 6 hours, Pro for 3 days (WorkingTreeCheckpointRetentionPolicy).
         .extendedCheckpointRetention: FeaturePlans(free: .no,                      pro: .yes),
+        .worktreeDashboard:        FeaturePlans(free: .no,                         pro: .yes),
     ])
 }
 

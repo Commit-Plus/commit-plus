@@ -81,6 +81,7 @@ struct SidebarView: View {
     let onRequestApplyStash: (String) -> Void
     let onRequestDeleteStash: (String) -> Void
     let onRequestOpenWorktree: (URL) -> Void
+    let onRequestShowWorktreeDashboard: () -> Void
     let onRequestOpenWorktreeInTerminal: (URL) -> Void
     let onRequestOpenSubmodule: (URL) -> Void
     let onRequestShowSubmoduleInFinder: (URL) -> Void
@@ -266,6 +267,7 @@ struct SidebarView: View {
         onRequestApplyStash: @escaping (String) -> Void = { _ in },
         onRequestDeleteStash: @escaping (String) -> Void = { _ in },
         onRequestOpenWorktree: @escaping (URL) -> Void = { _ in },
+        onRequestShowWorktreeDashboard: @escaping () -> Void = {},
         onRequestOpenWorktreeInTerminal: @escaping (URL) -> Void = { _ in },
         onRequestOpenSubmodule: @escaping (URL) -> Void = { _ in },
         onRequestShowSubmoduleInFinder: @escaping (URL) -> Void = { _ in },
@@ -350,6 +352,7 @@ struct SidebarView: View {
         self.onRequestApplyStash = onRequestApplyStash
         self.onRequestDeleteStash = onRequestDeleteStash
         self.onRequestOpenWorktree = onRequestOpenWorktree
+        self.onRequestShowWorktreeDashboard = onRequestShowWorktreeDashboard
         self.onRequestOpenWorktreeInTerminal = onRequestOpenWorktreeInTerminal
         self.onRequestOpenSubmodule = onRequestOpenSubmodule
         self.onRequestShowSubmoduleInFinder = onRequestShowSubmoduleInFinder
@@ -575,6 +578,7 @@ struct SidebarView: View {
     var worktreeSectionActions: SidebarWorktreeSectionActions {
         SidebarWorktreeSectionActions(
             toggleSection: { toggleSection(.worktrees) },
+            showDashboard: onRequestShowWorktreeDashboard,
             prepareCreate: {
                 onRunRepositoryOperation("Preparing worktree creation...") {
                     await prepareCreateWorktreeSheet()

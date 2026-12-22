@@ -229,6 +229,14 @@ final class FeatureAccessPolicyTests: XCTestCase {
         XCTAssertEqual(resolver.decision(for: .jiraIssues, entitlement: activePro), .allowed)
     }
 
+    func testWorktreeDashboardIsProOnly() {
+        let resolver = FeatureAccessResolver(policy: .bundled)
+        XCTAssertEqual(resolver.decision(for: .worktreeDashboard, entitlement: .free), .denied(.requiresPro))
+        XCTAssertEqual(resolver.decision(for: .worktreeDashboard, entitlement: inactivePro), .denied(.requiresPro))
+        XCTAssertEqual(resolver.decision(for: .worktreeDashboard, entitlement: activePro), .allowed)
+        XCTAssertEqual(resolver.decision(for: .worktreeDashboard, entitlement: .lifetimeLicense), .allowed)
+    }
+
     func testHostedIssuesFollowsPullRequestRepositoryScope() {
         let resolver = FeatureAccessResolver(policy: .bundled)
         XCTAssertEqual(resolver.decision(for: .hostedIssues, entitlement: .free, repositoryVisibility: .public), .allowed)

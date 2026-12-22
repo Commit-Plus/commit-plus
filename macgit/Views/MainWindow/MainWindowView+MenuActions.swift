@@ -80,59 +80,75 @@ extension MainWindowView {
         }
     }
 
-    func handleGitUndoMenuAction(_ action: GitUndoMenuAction) {
+    /// `report` receives the result message and whether it is an error, instead of the window's alert.
+    /// The Worktree Dashboard passes it so results appear in its own window.
+    func handleGitUndoMenuAction(_ action: GitUndoMenuAction, report: ((String, Bool) -> Void)? = nil) {
         guard operationProgress.activeOperation == nil else { return }
         guard !syncState.isAnySyncing else {
-            syncState.showInfo("Wait for the current Git operation to finish before undoing.")
+            announceUndoResult("Wait for the current Git operation to finish before undoing.", isError: false, report: report)
             return
         }
         guard pendingConfirmedUndo == nil else { return }
 
-        beginGitUndoMenuAction(action)
+        beginGitUndoMenuAction(action, report: report)
     }
 
-    private func beginGitUndoMenuAction(_ action: GitUndoMenuAction) {
+    private func announceUndoResult(_ message: String, isError: Bool, report: ((String, Bool) -> Void)?) {
+        if let report {
+            report(message, isError)
+        } else if isError {
+            syncState.showError(message)
+        } else {
+            syncState.showInfo(message)
+        }
+    }
+
+    private func beginGitUndoMenuAction(_ action: GitUndoMenuAction, report: ((String, Bool) -> Void)?) {
         switch action {
         case .undo:
             guard let entry = undoManager.popForUndo() else {
-                syncState.showInfo("Nothing to undo.")
+                announceUndoResult("Nothing to undo.", isError: false, report: report)
                 return
             }
             if entry.confirmationMessage?.isEmpty == false {
                 pendingConfirmedUndo = (entry, action)
                 return
             }
-            runUndoEntry(entry, menuAction: .undo)
+            runUndoEntry(entry, menuAction: .undo, report: report)
         case .redo:
             guard let entry = undoManager.popForRedo() else {
-                syncState.showInfo("Nothing to redo.")
+                announceUndoResult("Nothing to redo.", isError: false, report: report)
                 return
             }
             if entry.confirmationMessage?.isEmpty == false {
                 pendingConfirmedUndo = (entry, action)
                 return
             }
-            runUndoEntry(entry, menuAction: .redo)
+            runUndoEntry(entry, menuAction: .redo, report: report)
         }
     }
 
     /// Remote-only entries run in the background lane. Other entries can touch remote refs too,
     /// so they wait behind the overlay for queued background work.
-    func runUndoEntry(_ entry: GitUndoEntry, menuAction: GitUndoMenuAction) {
+    func runUndoEntry(_ entry: GitUndoEntry, menuAction: GitUndoMenuAction, report: ((String, Bool) -> Void)? = nil) {
         let operation = menuAction == .redo ? entry.redoOperation : entry.undoOperation
         guard operationProgress.hasPendingBackgroundWork,
               !GitUndoExecutor.canRunInBackground(operation) else {
             Task {
-                await executeUndoEntry(entry, menuAction: menuAction)
+                await executeUndoEntry(entry, menuAction: menuAction, report: report)
             }
             return
         }
         runRepositoryOperation(menuAction == .redo ? "Redoing Git action..." : "Undoing Git action...") {
-            await executeUndoEntry(entry, menuAction: menuAction)
+            await executeUndoEntry(entry, menuAction: menuAction, report: report)
         }
     }
 
-    func executeUndoEntry(_ entry: GitUndoEntry, menuAction: GitUndoMenuAction) async {
+    func executeUndoEntry(
+        _ entry: GitUndoEntry,
+        menuAction: GitUndoMenuAction,
+        report: ((String, Bool) -> Void)? = nil
+    ) async {
         let operation = menuAction == .redo ? entry.redoOperation : entry.undoOperation
         let restoreEntry = {
             switch menuAction {
@@ -181,16 +197,16 @@ extension MainWindowView {
                 switch menuAction {
                 case .undo:
                     undoManager.completeUndo(entry)
-                    syncState.showInfo("Undid \(entry.label).")
+                    announceUndoResult("Undid \(entry.label).", isError: false, report: report)
                 case .redo:
                     undoManager.completeRedo(entry)
-                    syncState.showInfo("Redid \(entry.label).")
+                    announceUndoResult("Redid \(entry.label).", isError: false, report: report)
                 }
             }
         } catch {
             await MainActor.run {
                 restoreEntry()
-                syncState.showError(error.localizedDescription)
+                announceUndoResult(error.localizedDescription, isError: true, report: report)
             }
         }
     }
@@ -206,6 +222,14 @@ extension MainWindowView {
         await GitStatusService.shared.invalidateBranchListCache(in: entry.repositoryURL)
         await syncState.refresh(repositoryURL: repositoryURL, force: true)
         await MainActor.run {
+            // Dashboard entries can target another worktree of this repository.
+            if WorktreeLabelStore.key(for: entry.repositoryURL) != WorktreeLabelStore.key(for: repositoryURL) {
+                NotificationCenter.default.post(
+                    name: .repositoryDidChange,
+                    object: nil,
+                    userInfo: ["repositoryURL": entry.repositoryURL]
+                )
+            }
             NotificationCenter.default.post(
                 name: .repositoryDidChange,
                 object: nil,

@@ -18,5 +18,6 @@
 import Foundation
 
 enum WorktreeHeaderAction: String, CaseIterable {
+    case dashboard = "Worktree Dashboard..."
     case prune = "Prune Worktrees..."
 }

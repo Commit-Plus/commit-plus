@@ -331,7 +331,133 @@ struct GitUndoExecutor {
                 expectedWorktreeTree: expectedWorktreeTree,
                 in: repositoryURL
             )
+        case .restoreDiscardedWorktree(let path, let branch, let base, let tip, let snapshot, let label, let ref):
+            try await restoreDiscardedWorktree(
+                path: path,
+                branch: branch,
+                base: base,
+                tip: tip,
+                snapshot: snapshot,
+                label: label,
+                ref: ref,
+                repositoryURL: repositoryURL
+            )
+        case .discardWorktree(let path, let branch, let tip, let snapshot, let ref):
+            try await discardWorktreeAgain(
+                path: path,
+                branch: branch,
+                tip: tip,
+                snapshot: snapshot,
+                ref: ref,
+                repositoryURL: repositoryURL
+            )
         }
+    }
+
+    private func restoreDiscardedWorktree(
+        path: URL,
+        branch: String?,
+        base: String?,
+        tip: String,
+        snapshot: String?,
+        label: String?,
+        ref: String,
+        repositoryURL: URL
+    ) async throws {
+        guard FileManager.default.fileExists(atPath: path.path) == false else {
+            throw GitError.commandFailed("Cannot undo because the worktree path is in use again.")
+        }
+        if let branch,
+           (try? await runner.runGit(
+            arguments: ["show-ref", "--verify", "--quiet", "refs/heads/\(branch)"],
+            in: repositoryURL
+           )) != nil {
+            throw GitError.commandFailed("Cannot undo because branch '\(branch)' exists again.")
+        }
+        guard (try? await runner.runGit(arguments: ["cat-file", "-e", "\(tip)^{commit}"], in: repositoryURL)) != nil else {
+            throw GitError.commandFailed("Cannot undo because the discarded commits are no longer available.")
+        }
+        if let snapshot,
+           (try? await runner.runGit(arguments: ["cat-file", "-e", "\(snapshot)^{commit}"], in: repositoryURL)) == nil {
+            throw GitError.commandFailed("Cannot undo because the saved uncommitted files are no longer available.")
+        }
+
+        if let branch {
+            // Record the original base as the creation source, so the dashboard detects the same base again.
+            let reason = "branch: Created from \(base ?? tip)"
+            _ = try await runner.runGit(
+                arguments: ["update-ref", "--create-reflog", "-m", reason, "refs/heads/\(branch)", tip, ""],
+                in: repositoryURL
+            )
+            do {
+                _ = try await runner.runGit(arguments: ["worktree", "add", path.path, branch], in: repositoryURL)
+            } catch {
+                _ = try? await runner.runGit(arguments: ["branch", "-D", branch], in: repositoryURL)
+                throw error
+            }
+        } else {
+            _ = try await runner.runGit(arguments: ["worktree", "add", "--detach", path.path, tip], in: repositoryURL)
+        }
+        do {
+            if let snapshot {
+                // Write the saved files into the new worktree, then point HEAD back at the original tip so
+                // they show as ordinary uncommitted changes.
+                _ = try await runner.runGit(arguments: ["reset", "--hard", snapshot], in: path)
+                _ = try await runner.runGit(arguments: ["reset", "--mixed", "--quiet", tip], in: path)
+            }
+            try await setWorktreeLabel(label, path: path, repositoryURL: repositoryURL)
+        } catch {
+            _ = try? await runner.runGit(arguments: ["worktree", "remove", "--force", path.path], in: repositoryURL)
+            if let branch {
+                _ = try? await runner.runGit(arguments: ["branch", "-D", branch], in: repositoryURL)
+            }
+            throw error
+        }
+        _ = try? await runner.runGit(arguments: ["update-ref", "-d", ref], in: repositoryURL)
+    }
+
+    private func discardWorktreeAgain(
+        path: URL,
+        branch: String?,
+        tip: String,
+        snapshot: String?,
+        ref: String,
+        repositoryURL: URL
+    ) async throws {
+        guard await OpenRepositoryRegistry.shared.isOpen(path) == false else {
+            throw GitError.commandFailed("Close the worktree window before redoing this discard.")
+        }
+        let worktreeOutput = try await runner.runGit(arguments: ["worktree", "list", "--porcelain"], in: repositoryURL)
+        guard let entry = worktreeEntry(at: path, in: worktreeOutput) else {
+            throw GitError.commandFailed("Cannot redo because the worktree is missing or moved.")
+        }
+        guard entry.branch == branch else {
+            throw GitError.commandFailed("Cannot redo because the worktree is checked out to another branch.")
+        }
+        guard entry.isLocked == false else {
+            throw GitError.commandFailed("Unlock the worktree before redoing this discard.")
+        }
+        let head = try await branchSupport.tip(of: "HEAD", in: path)
+        guard head == tip else {
+            throw GitError.commandFailed("Cannot redo because the worktree has new commits.")
+        }
+        // The files must still be exactly what the undo restored; otherwise removing the worktree would lose work.
+        let current = try await GitStatusService.shared.captureTransientWorkingTreeSnapshot(
+            in: path,
+            maxUntrackedFileSizeBytes: GitStatusService.defaultMaxUntrackedFileSizeBytes
+        )
+        let expectedTree = try await runner.runGit(arguments: ["rev-parse", "\(snapshot ?? tip)^{tree}"], in: repositoryURL)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard current.worktreeTreeHash == expectedTree else {
+            throw GitError.commandFailed("Cannot redo because files changed in the worktree after it was restored.")
+        }
+
+        _ = try await runner.runGit(arguments: ["update-ref", ref, current.commitHash], in: repositoryURL)
+        _ = try await runner.runGit(arguments: ["worktree", "remove", "--force", path.path], in: repositoryURL)
+        if let branch {
+            _ = try await runner.runGit(arguments: ["branch", "-D", branch], in: repositoryURL)
+        }
+        try? await removeWorktreeLabel(path: path, repositoryURL: repositoryURL)
     }
 
     private func removeGitFlowWorktree(

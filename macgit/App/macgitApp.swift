@@ -523,6 +523,11 @@ struct macgitApp: App {
                 }
                 .disabled(!hasOpenRepository)
 
+                Button("Worktree Dashboard") {
+                    WindowScopedNotification.post(name: .showWorktreeDashboard)
+                }
+                .disabled(!hasOpenRepository)
+
                 Divider()
 
                 Button("New Branch...") {
