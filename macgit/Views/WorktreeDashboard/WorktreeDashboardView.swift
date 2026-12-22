@@ -34,9 +34,9 @@ struct WorktreeDashboardView: View {
                     EmptyStateView(icon: "square.stack.3d.up", message: "No worktrees", detail: "Create a worktree from the sidebar to see it here.")
                 }
             } else {
-                VSplitView {
-                    worktreeTable.frame(minHeight: 160, idealHeight: 240)
-                    detailPane.frame(minHeight: 220)
+                HSplitView {
+                    worktreeSidebar.frame(minWidth: 240, idealWidth: 280, maxWidth: 360)
+                    detailPane.frame(minWidth: 480, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -109,35 +109,21 @@ struct WorktreeDashboardView: View {
         .background(color.opacity(0.12))
     }
 
-    // MARK: Table
+    // MARK: Sidebar
 
-    private var worktreeTable: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("Worktree").frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
-                Text("Base").frame(width: 110, alignment: .leading)
-                Text("Ahead/Behind").frame(width: 90, alignment: .leading)
-                Text("Files").frame(width: 50, alignment: .trailing)
-                Text("+/−").frame(width: 90, alignment: .trailing)
-                Text("Modified").frame(width: 90, alignment: .leading)
-                Text("Agent").frame(width: 150, alignment: .leading)
+    private var worktreeSidebar: some View {
+        List(selection: Binding(get: { controller.selectedPath }, set: { controller.select($0) })) {
+            ForEach(controller.rows) { row in
+                WorktreeDashboardRowView(
+                    row: row,
+                    isActive: controller.isActive(row),
+                    overlapCount: controller.overlaps(for: row).count
+                )
+                .tag(row.path)
+                .contextMenu { rowMenu(row) }
             }
-            .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-            .padding(.horizontal, 12).padding(.vertical, 5)
-            Divider()
-            List(selection: Binding(get: { controller.selectedPath }, set: { controller.select($0) })) {
-                ForEach(controller.rows) { row in
-                    WorktreeDashboardRowView(
-                        row: row,
-                        isActive: controller.isActive(row),
-                        overlapCount: controller.overlaps(for: row).count
-                    )
-                    .tag(row.path)
-                    .contextMenu { rowMenu(row) }
-                }
-            }
-            .listStyle(.inset)
         }
+        .listStyle(.sidebar)
     }
 
     @ViewBuilder
@@ -179,29 +165,13 @@ struct WorktreeDashboardView: View {
                 basePicker(row)
             }
             HStack(spacing: 8) {
-                landButton("Merge", icon: "arrow.triangle.merge", kind: .merge, row: row)
-                landButton("Rebase", icon: "arrow.up.arrow.down", kind: .rebase, row: row)
-                Button {
-                    Task { if await controller.canStartLand(.squash, row: row) { squashRow = row } }
-                } label: { Label("Squash…", systemImage: "rectangle.compress.vertical") }
-                    .disabled(!canLand(row))
-                Button {
-                    Task { if await controller.canStartLand(.cherryPick, row: row) { cherryPickRow = row } }
-                } label: { Label("Cherry-pick…", systemImage: "arrow.right.circle") }
-                    .disabled(!canLand(row))
-                Divider().frame(height: 16)
-                Button { previewRow = row } label: { Label("Preview Conflicts…", systemImage: "exclamationmark.triangle") }
+                landMenu(row)
+                Button { previewRow = row } label: { Label("Preview Conflicts", systemImage: "exclamationmark.triangle") }
                     .disabled(row.stats == nil)
                 Spacer()
-                if row.canDiscard {
-                    Button(role: .destructive) {
-                        Task {
-                            discardPreview = await controller.discardPreview(for: row)
-                            discardRow = row
-                        }
-                    } label: { Label("Discard…", systemImage: "trash") }
-                }
+                moreMenu(row)
             }
+            .controlSize(.regular)
             .disabled(controller.isBusy)
             let overlaps = controller.overlaps(for: row)
             if !overlaps.isEmpty {
@@ -215,11 +185,53 @@ struct WorktreeDashboardView: View {
         row.branch != nil && row.base.branch != nil && row.base.branch != row.branch && row.stats != nil
     }
 
-    private func landButton(_ title: String, icon: String, kind: WorktreeLandKind, row: WorktreeDashboardRow) -> some View {
-        Button {
-            Task { if await controller.canStartLand(kind, row: row) { pendingLand = PendingLand(kind: kind, row: row) } }
-        } label: { Label("\(title)…", systemImage: icon) }
-            .disabled(!canLand(row))
+    /// One split button: the click merges, the arrow lists the other ways to land the worktree.
+    private func landMenu(_ row: WorktreeDashboardRow) -> some View {
+        Menu {
+            Button("Rebase onto \(row.base.branch ?? "Base")…") { startLand(.rebase, row: row) }
+            Button("Squash into One Commit…") { startLand(.squash, row: row) }
+            Button("Cherry-pick Commits…") { startLand(.cherryPick, row: row) }
+        } label: {
+            Label("Merge into \(row.base.branch ?? "Base")…", systemImage: "arrow.triangle.merge")
+        } primaryAction: {
+            startLand(.merge, row: row)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.borderedProminent)
+        .fixedSize()
+        .disabled(!canLand(row))
+    }
+
+    private func moreMenu(_ row: WorktreeDashboardRow) -> some View {
+        Menu {
+            rowMenu(row)
+            if row.canDiscard {
+                Divider()
+                Button("Discard Worktree…", role: .destructive) {
+                    Task {
+                        discardPreview = await controller.discardPreview(for: row)
+                        discardRow = row
+                    }
+                }
+            }
+        } label: {
+            Image(systemName: "ellipsis")
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("More actions")
+    }
+
+    private func startLand(_ kind: WorktreeLandKind, row: WorktreeDashboardRow) {
+        Task {
+            guard await controller.canStartLand(kind, row: row) else { return }
+            switch kind {
+            case .merge, .rebase: pendingLand = PendingLand(kind: kind, row: row)
+            case .squash: squashRow = row
+            case .cherryPick: cherryPickRow = row
+            }
+        }
     }
 
     private func basePicker(_ row: WorktreeDashboardRow) -> some View {
@@ -308,68 +320,95 @@ struct WorktreeDashboardView: View {
     }
 }
 
+/// A sidebar card with exactly three fixed-height lines, so refreshes never shift the list.
 private struct WorktreeDashboardRowView: View {
     let row: WorktreeDashboardRow
     let isActive: Bool
     let overlapCount: Int
 
     var body: some View {
-        HStack(spacing: 8) {
-            HStack(spacing: 6) {
-                Circle().fill(isActive ? Color.green : Color.clear)
-                    .overlay(Circle().stroke(isActive ? Color.green : Color.secondary.opacity(0.3)))
-                    .frame(width: 8, height: 8)
-                    .help(isActive ? "Files changed in the last 30 seconds" : "Idle")
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 4) {
-                        Text(row.displayTitle).fontWeight(.medium).lineLimit(1)
-                        if row.isMain { badge("main", .blue) }
-                        if let label = row.state.label { badge(label, .orange) }
-                        if overlapCount > 0 { badge("\(overlapCount) overlap", .orange) }
-                    }
-                    if row.label != nil, let branch = row.branch {
-                        Text(branch).font(.caption.monospaced()).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                }
-            }
-            .frame(minWidth: 180, maxWidth: .infinity, alignment: .leading)
-            Text(row.base.branch ?? "—").font(.callout.monospaced()).lineLimit(1).frame(width: 110, alignment: .leading)
-            Group {
-                if let stats = row.stats { Text("↑\(stats.ahead) ↓\(stats.behind)") } else { Text("—") }
-            }
-            .font(.callout.monospacedDigit()).frame(width: 90, alignment: .leading)
-            Text(row.stats.map { "\($0.uncommittedCount)" } ?? "—")
-                .font(.callout.monospacedDigit()).frame(width: 50, alignment: .trailing)
-            Group {
-                if let stats = row.stats {
-                    HStack(spacing: 4) {
-                        Text("+\(stats.addedLines)").foregroundStyle(.green)
-                        Text("−\(stats.removedLines)").foregroundStyle(.red)
-                    }
-                } else { Text("—") }
-            }
-            .font(.callout.monospacedDigit()).frame(width: 90, alignment: .trailing)
-            Group {
-                if let date = row.stats?.lastModified { Text(date, style: .relative) } else { Text("—") }
-            }
-            .font(.callout).foregroundStyle(.secondary).frame(width: 90, alignment: .leading)
-            Group {
-                if let agent = row.agent {
-                    VStack(alignment: .leading, spacing: 0) {
-                        Label(agent.name, systemImage: "sparkles").lineLimit(1)
-                        Text(agent.lastSeen, style: .relative).font(.caption).foregroundStyle(.secondary)
-                    }
-                } else {
-                    Text("None").foregroundStyle(.tertiary)
-                }
-            }
-            .font(.callout).frame(width: 150, alignment: .leading)
+        VStack(alignment: .leading, spacing: 2) {
+            titleLine
+            statsLine
+            agentLine
         }
-        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.vertical, 3)
+    }
+
+    private var titleLine: some View {
+        HStack(spacing: 6) {
+            Circle().fill(isActive ? Color.green : Color.clear)
+                .overlay(Circle().stroke(isActive ? Color.green : Color.secondary.opacity(0.3)))
+                .frame(width: 8, height: 8)
+                .help(isActive ? "Files changed in the last 30 seconds" : "Idle")
+            Text(row.displayTitle).fontWeight(.medium).lineLimit(1).truncationMode(.middle)
+                .layoutPriority(0)
+            Spacer(minLength: 0)
+            if row.isMain { badge("main", .blue) }
+            if let label = row.state.label { badge(label, .orange) }
+            if overlapCount > 0 { badge("\(overlapCount) overlap", .orange) }
+        }
+        .frame(height: 18)
+    }
+
+    private var statsLine: some View {
+        Group {
+            if let stats = row.stats {
+                HStack(spacing: 4) {
+                    Text("↑\(stats.ahead) ↓\(stats.behind)")
+                    Text("·").foregroundStyle(.tertiary)
+                    if stats.uncommittedCount == 0 {
+                        Text("clean")
+                    } else {
+                        Text("\(stats.uncommittedCount) file\(stats.uncommittedCount == 1 ? "" : "s")")
+                    }
+                    Text("·").foregroundStyle(.tertiary)
+                    Text("+\(stats.addedLines)").foregroundStyle(.green)
+                    Text("−\(stats.removedLines)").foregroundStyle(.red)
+                }
+            } else {
+                Text("—")
+            }
+        }
+        .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        .lineLimit(1).frame(height: 15, alignment: .leading)
+        .padding(.leading, 14)
+    }
+
+    private var agentLine: some View {
+        TimelineView(.periodic(from: .now, by: 60)) { context in
+            HStack(spacing: 4) {
+                if let agent = row.agent {
+                    Image(systemName: "sparkles")
+                    Text(agent.name).lineLimit(1).truncationMode(.tail)
+                } else {
+                    Text("No agent").foregroundStyle(.tertiary)
+                }
+                Text("·").foregroundStyle(.tertiary)
+                Text(Self.shortRelative(row.stats?.lastModified, now: context.date))
+                    .monospacedDigit().fixedSize()
+            }
+        }
+        .font(.caption).foregroundStyle(.secondary)
+        .lineLimit(1).frame(height: 15, alignment: .leading)
+        .padding(.leading, 14)
+    }
+
+    /// "now", "21m", "3h" or "2d".
+    static func shortRelative(_ date: Date?, now: Date) -> String {
+        guard let date else { return "—" }
+        let seconds = max(0, now.timeIntervalSince(date))
+        switch seconds {
+        case ..<60: return "now"
+        case ..<3600: return "\(Int(seconds / 60))m"
+        case ..<86400: return "\(Int(seconds / 3600))h"
+        default: return "\(Int(seconds / 86400))d"
+        }
     }
 
     private func badge(_ text: String, _ color: Color) -> some View {
-        Text(text).font(.caption2.weight(.medium)).foregroundStyle(color)
+        Text(text).font(.caption2.weight(.medium)).foregroundStyle(color).lineLimit(1).fixedSize()
             .padding(.horizontal, 5).padding(.vertical, 1)
             .background(color.opacity(0.14), in: Capsule())
     }

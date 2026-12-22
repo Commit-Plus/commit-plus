@@ -24,8 +24,8 @@ struct WorktreeCombinedDiffView: View {
                     EmptyStateView(icon: "checkmark.circle", message: "No changes against \(row.base.branch ?? "the base")")
                 } else {
                     HSplitView {
-                        fileList(diff).frame(minWidth: 200, idealWidth: 280, maxWidth: 420)
-                        diffPane(diff).frame(minWidth: 320)
+                        fileList(diff).frame(minWidth: 200, idealWidth: 260, maxWidth: 320)
+                        diffPane(diff).frame(minWidth: 320, maxWidth: .infinity)
                     }
                 }
             } else {
