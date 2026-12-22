@@ -284,19 +284,30 @@ final class AgentWindowMutationHandler {
             }
 
             let commitAll = request.commitAll == true
+            // `commit all` stages everything first; remember the index so a failed commit leaves it as it was.
+            var savedIndexTree: String?
             if commitAll {
                 let hasUnstagedOrUntracked = !context.status.unstaged.isEmpty || !context.status.untracked.isEmpty
                 if hasUnstagedOrUntracked {
                     _ = try RepositoryAIMutationPolicy.validateCommitAllPreparation(context: context)
+                    savedIndexTree = try await gitService.runGit(arguments: ["write-tree"], in: repositoryURL)
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
                     _ = try await gitService.runGit(arguments: ["add", "-A"], in: repositoryURL)
                     context = try await contextProvider.context(in: repositoryURL)
                 }
             }
 
-            _ = try RepositoryAIMutationPolicy.validate(.createCommit(message: trimmedMessage), context: context)
-
             let oldHead = await gitService.tipHash(for: "HEAD", in: repositoryURL)
-            try await gitService.commit(message: trimmedMessage, in: repositoryURL)
+            do {
+                _ = try RepositoryAIMutationPolicy.validate(.createCommit(message: trimmedMessage), context: context)
+                try await gitService.commit(message: trimmedMessage, in: repositoryURL)
+            } catch {
+                if let savedIndexTree, !savedIndexTree.isEmpty {
+                    _ = try? await gitService.runGit(arguments: ["read-tree", savedIndexTree], in: repositoryURL)
+                    await refreshAfterMutation()
+                }
+                throw error
+            }
             let newHead = await gitService.tipHash(for: "HEAD", in: repositoryURL)
 
             if let oldHead, let newHead {

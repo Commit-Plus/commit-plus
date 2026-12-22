@@ -78,6 +78,8 @@ nonisolated enum WorktreeLandOutcome: Equatable, Sendable {
 nonisolated struct WorktreeDiscardPreview: Equatable, Sendable {
     let uncommittedCount: Int
     let unmergedCommitCount: Int
+    /// Untracked files the safety snapshot cannot keep (over the size cap), so Undo cannot restore them.
+    var unkeptPaths: [String] = []
 }
 
 nonisolated struct WorktreeDiscardSuccess: Equatable, Sendable {
@@ -285,7 +287,20 @@ extension GitStatusService {
     // MARK: - Discard
 
     /// What discarding would lose from view: uncommitted files and commits not on the base.
-    func worktreeDiscardPreview(path: URL, branch: String?, base: String?, in repositoryURL: URL) async -> WorktreeDiscardPreview {
+    func worktreeDiscardPreview(
+        path: URL,
+        branch: String?,
+        base: String?,
+        in repositoryURL: URL,
+        maxUntrackedFileSizeBytes: Int64 = GitStatusService.defaultMaxUntrackedFileSizeBytes
+    ) async -> WorktreeDiscardPreview {
+        var unkept: [String] = []
+        if FileManager.default.fileExists(atPath: path.path),
+           let transient = try? await captureTransientWorkingTreeSnapshot(
+            in: path, maxUntrackedFileSizeBytes: maxUntrackedFileSizeBytes
+           ) {
+            unkept = transient.skippedPaths
+        }
         let uncommitted = FileManager.default.fileExists(atPath: path.path) ? max(0, await dirtyCount(in: path)) : 0
         var unmerged = 0
         if let branch, let base, base != branch,
@@ -296,7 +311,7 @@ extension GitStatusService {
            ) {
             unmerged = Int(output.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0
         }
-        return WorktreeDiscardPreview(uncommittedCount: uncommitted, unmergedCommitCount: unmerged)
+        return WorktreeDiscardPreview(uncommittedCount: uncommitted, unmergedCommitCount: unmerged, unkeptPaths: unkept)
     }
 
     /// Removes a worktree and deletes its branch after saving a safety snapshot under
@@ -305,7 +320,9 @@ extension GitStatusService {
         at path: URL,
         branch: String?,
         base: String?,
-        in repositoryURL: URL
+        in repositoryURL: URL,
+        acknowledgedUnkeptPaths: [String] = [],
+        maxUntrackedFileSizeBytes: Int64 = GitStatusService.defaultMaxUntrackedFileSizeBytes
     ) async throws -> WorktreeDiscardSuccess {
         let listing = (try? await runGit(arguments: ["worktree", "list", "--porcelain"], in: repositoryURL)) ?? ""
         let worktrees = parseWorktreePorcelain(listing)
@@ -324,7 +341,9 @@ extension GitStatusService {
         }
 
         let exists = FileManager.default.fileExists(atPath: path.path)
-        let preview = await worktreeDiscardPreview(path: path, branch: branch, base: base, in: main)
+        let preview = await worktreeDiscardPreview(
+            path: path, branch: branch, base: base, in: main, maxUntrackedFileSizeBytes: maxUntrackedFileSizeBytes
+        )
         let gitDirectory = try await gitCommonDirectory(in: main)
         let label = WorktreeLabelStore().label(for: path, in: gitDirectory)
 
@@ -333,7 +352,13 @@ extension GitStatusService {
         var anchor: String
         if exists {
             tip = try await headHash(in: path)
-            let transient = try await captureTransientWorkingTreeSnapshot(in: path)
+            let transient = try await captureTransientWorkingTreeSnapshot(
+                in: path, maxUntrackedFileSizeBytes: maxUntrackedFileSizeBytes
+            )
+            let unacknowledged = transient.skippedPaths.filter { !acknowledgedUnkeptPaths.contains($0) }
+            guard unacknowledged.isEmpty else {
+                throw WorktreeLandRefusal(message: "Files that Undo cannot restore changed since you confirmed (\(unacknowledged.prefix(3).joined(separator: ", "))). Review the discard again.")
+            }
             anchor = transient.commitHash
             if preview.uncommittedCount > 0 { snapshot = transient.commitHash }
         } else if let branch, let branchTip = await tipHash(for: "refs/heads/\(branch)", in: main) {

@@ -275,11 +275,13 @@ nonisolated final class MCPServer: @unchecked Sendable {
                 let params = object["params"]?.objectValue ?? [:]
 
                 // Process `initialize`, `ping`, and `tools/list` inline so handshake state is
-                // established before subsequent messages are dispatched; run `notifications/initialized`
-                // and `tools/call` asynchronously so the read loop can receive responses to outgoing
-                // server-to-client requests such as `roots/list`.
+                // established before subsequent messages are dispatched. `notifications/initialized` is
+                // inline too: it only starts the session checkpoint task (it does not wait for it), so a
+                // following mutating `tools/call` always sees that task. Only `tools/call` runs
+                // asynchronously so the read loop can receive responses to outgoing server-to-client
+                // requests such as `roots/list`.
                 switch method {
-                case "initialize", "ping", "tools/list":
+                case "initialize", "notifications/initialized", "ping", "tools/list":
                     if let response = await handleMessage(id: id, method: method, params: params),
                        let payload = encodeJSON(response) {
                         await writeLine(payload)

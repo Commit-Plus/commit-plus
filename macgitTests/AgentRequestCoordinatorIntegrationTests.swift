@@ -108,6 +108,36 @@ final class AgentRequestCoordinatorIntegrationTests: XCTestCase {
         XCTAssertTrue(statusAfter.isEmpty)
     }
 
+    func testCommitAllRestoresIndexWhenCommitFails() async throws {
+        let repoURL = try makeTempRepo()
+        let coordinator = AgentRequestCoordinator(userDefaults: makeDefaults())
+        let checkpointController = RepositoryCheckpointController(repositoryURL: repoURL, startsWatcher: false)
+        let handler = AgentWindowMutationHandler(
+            repositoryURL: repoURL,
+            undoManager: GitUndoManager(),
+            syncState: SyncState(),
+            checkpointControllerProvider: { checkpointController },
+            checkProtectedBranch: { .allowed }
+        )
+        let token = coordinator.register(repositoryURL: repoURL) { await handler.handle($0) }
+        defer { coordinator.unregister(repositoryURL: repoURL, token: token) }
+
+        let hook = repoURL.appendingPathComponent(".git/hooks/pre-commit")
+        try "#!/bin/sh\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+        try "brand new\n".write(to: repoURL.appendingPathComponent("added.txt"), atomically: true, encoding: .utf8)
+
+        let response = await coordinator.handle(AgentRequest(
+            repositoryPath: repoURL.path,
+            session: AgentSessionIdentity(id: "sess-fail", displayName: "Codex", label: "Codex session"),
+            tool: .commit,
+            message: "Will fail",
+            commitAll: true
+        ))
+        XCTAssertFalse(response.ok)
+        XCTAssertEqual(try runGitOutput(["status", "--porcelain"], in: repoURL).trimmingCharacters(in: .whitespacesAndNewlines), "?? added.txt")
+    }
+
     // MARK: - Commit Refusals
 
     func testCommitRefusedOnProtectedBranch() async throws {

@@ -214,8 +214,16 @@ final class WorktreeDashboardController: ObservableObject {
         }
         for (key, path) in wanted where watchers[key] == nil {
             let watcher = WorkingTreeChangeWatcher { [weak self] batch in
-                guard !batch.relativePaths.isEmpty || batch.requiresRescan else { return }
-                Task { @MainActor in self?.noteFileActivity(in: path) }
+                guard !batch.isEmpty else { return }
+                let headChanged = batch.headChanged
+                let hasFileChanges = !batch.relativePaths.isEmpty || batch.requiresRescan
+                Task { @MainActor in
+                    if hasFileChanges {
+                        self?.noteFileActivity(in: path)
+                    } else if headChanged {
+                        self?.scheduleRefresh(key: WorktreeLabelStore.key(for: path))
+                    }
+                }
             }
             watcher.watch(worktreeURL: path)
             watchers[key] = watcher
@@ -389,16 +397,28 @@ final class WorktreeDashboardController: ObservableObject {
         }
     }
 
-    func discard(row: WorktreeDashboardRow) async {
+    /// Checks that a discard may start before the user is asked to confirm it. Returns false and shows the refusal.
+    func canStartDiscard(row: WorktreeDashboardRow) async -> Bool {
         guard isPlanAllowed() else {
             onRequireUpgrade()
-            return
+            return false
         }
+        if await OpenRepositoryRegistry.shared.isOpen(row.path) {
+            banner = .error("Close the worktree window before discarding it.")
+            return false
+        }
+        banner = nil
+        return true
+    }
+
+    func discard(row: WorktreeDashboardRow, acknowledgedUnkeptPaths: [String] = []) async {
+        guard await canStartDiscard(row: row) else { return }
         isBusy = true
         defer { isBusy = false }
         do {
             let success = try await service.discardWorktree(
-                at: row.path, branch: row.branch, base: row.base.branch, in: repositoryURL
+                at: row.path, branch: row.branch, base: row.base.branch, in: repositoryURL,
+                acknowledgedUnkeptPaths: acknowledgedUnkeptPaths
             )
             undoManager.register(GitUndoEntryFactory.worktreeDiscard(success))
             postRepositoryDidChange([success.mainWorktree])

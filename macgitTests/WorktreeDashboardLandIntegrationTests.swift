@@ -172,6 +172,31 @@ final class WorktreeDashboardLandIntegrationTests: XCTestCase {
 
     // MARK: 3.3 discard
 
+    func testDiscardRefusesOversizedUntrackedFilesUntilAcknowledged() async throws {
+        let fixture = try WorktreeDashboardFixture()
+        let feature = try featureWithTwoCommits(fixture)
+        try fixture.write(String(repeating: "x", count: 64), to: "huge.bin", in: feature)
+
+        let preview = await service.worktreeDiscardPreview(
+            path: feature, branch: "feature", base: "main", in: fixture.repo, maxUntrackedFileSizeBytes: 16
+        )
+        XCTAssertEqual(preview.unkeptPaths, ["huge.bin"])
+
+        let message = await refusal {
+            _ = try await self.service.discardWorktree(
+                at: feature, branch: "feature", base: "main", in: fixture.repo, maxUntrackedFileSizeBytes: 16
+            )
+        }
+        XCTAssertNotNil(message)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: feature.path))
+
+        _ = try await service.discardWorktree(
+            at: feature, branch: "feature", base: "main", in: fixture.repo,
+            acknowledgedUnkeptPaths: preview.unkeptPaths, maxUntrackedFileSizeBytes: 16
+        )
+        XCTAssertFalse(FileManager.default.fileExists(atPath: feature.path))
+    }
+
     func testDiscardDirtyWorktreeAndUndoRestoresEverything() async throws {
         let fixture = try WorktreeDashboardFixture()
         let feature = try featureWithTwoCommits(fixture)

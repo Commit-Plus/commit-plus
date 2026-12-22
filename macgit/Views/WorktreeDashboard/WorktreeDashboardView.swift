@@ -57,7 +57,7 @@ struct WorktreeDashboardView: View {
             titleVisibility: .visible, presenting: discardRow
         ) { row in
             Button("Discard and Delete Branch", role: .destructive) {
-                Task { await controller.discard(row: row) }
+                Task { await controller.discard(row: row, acknowledgedUnkeptPaths: discardPreview?.unkeptPaths ?? []) }
             }
             Button("Cancel", role: .cancel) {}
         } message: { row in
@@ -209,6 +209,7 @@ struct WorktreeDashboardView: View {
                 Divider()
                 Button("Discard Worktree…", role: .destructive) {
                     Task {
+                        guard await controller.canStartDiscard(row: row) else { return }
                         discardPreview = await controller.discardPreview(for: row)
                         discardRow = row
                     }
@@ -314,9 +315,15 @@ struct WorktreeDashboardView: View {
 
     private func discardMessage(_ row: WorktreeDashboardRow) -> String {
         let preview = discardPreview ?? WorktreeDiscardPreview(uncommittedCount: 0, unmergedCommitCount: 0)
-        return "This removes the worktree folder and deletes branch \(row.branch ?? "(none)"). "
+        var text = "This removes the worktree folder and deletes branch \(row.branch ?? "(none)"). "
             + "\(preview.uncommittedCount) uncommitted file(s) and \(preview.unmergedCommitCount) commit(s) not on the base will no longer be in view. "
-            + "A safety copy is kept for 14 days and Undo restores everything. Ignored files are not kept."
+            + "A safety copy is kept for 14 days and Undo restores it. Ignored files are not kept."
+        if !preview.unkeptPaths.isEmpty {
+            let shown = preview.unkeptPaths.prefix(3).joined(separator: ", ")
+            let more = preview.unkeptPaths.count > 3 ? " and \(preview.unkeptPaths.count - 3) more" : ""
+            text += " \(preview.unkeptPaths.count) oversized untracked file(s) cannot be kept and Undo cannot restore them: \(shown)\(more)."
+        }
+        return text
     }
 }
 

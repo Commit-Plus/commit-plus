@@ -15,7 +15,7 @@ nonisolated final class AgentSocketClient: AgentAppChannel, @unchecked Sendable 
         applicationURL: URL? = nil,
         retryTimeout: TimeInterval = 20.0,
         retryInterval: TimeInterval = 0.25,
-        ioTimeoutSeconds: Int = 60,
+        ioTimeoutSeconds: Int = 300,
         launchApp: (@Sendable (URL) async throws -> Void)? = nil
     ) {
         self.socketURL = socketURL
@@ -186,7 +186,7 @@ nonisolated final class AgentSocketClient: AgentAppChannel, @unchecked Sendable 
             } else if errno == EINTR {
                 continue
             } else {
-                throw RepositoryOpenError.message("Commit+ is required for this tool, but it did not reply in time.")
+                throw RepositoryOpenError.message("Commit+ did not reply in time. The operation may still complete in the app. Check the repository state (for example list_checkpoints or git log) before retrying.")
             }
         }
 
