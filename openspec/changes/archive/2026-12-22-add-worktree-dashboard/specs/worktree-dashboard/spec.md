@@ -33,7 +33,7 @@ The dashboard SHALL be available only when the plan feature `worktreeDashboard` 
 - **THEN** land actions are refused with the upgrade prompt and the window can still be closed
 
 ### Requirement: List every worktree with its state
-The dashboard SHALL list every worktree of the repository with its label, branch, base branch, ahead and behind counts against the base, uncommitted file count, added and removed lines against the base including uncommitted changes, and last modified time. A detached, locked, missing or prunable worktree SHALL be shown with that state instead of failing the list.
+The dashboard SHALL list every worktree of the repository with its label, branch, base branch, ahead and behind counts against the base, uncommitted file count, added and removed lines against the base including uncommitted changes, and last modified time. A detached, locked, missing or prunable worktree SHALL be shown with that state instead of failing the list. The list SHALL be a sidebar of fixed-height entries with short relative times, so refreshes do not change their layout.
 
 #### Scenario: Worktree with commits and uncommitted changes
 - **WHEN** a worktree's branch is 3 commits ahead of and 1 behind its base and has 2 modified files
@@ -134,7 +134,7 @@ The user SHALL be able to select one or more of a worktree's commits that are no
 - **THEN** only that commit is applied to the base
 
 ### Requirement: Discard a worktree and delete its branch
-The user SHALL be able to remove a worktree and delete its branch after confirming. The confirmation SHALL state the number of uncommitted files and unmerged commits that will be lost from view. The main worktree and locked worktrees SHALL NOT be discarded.
+The user SHALL be able to remove a worktree and delete its branch after confirming. The confirmation SHALL state the number of uncommitted files and unmerged commits that will be lost from view. The main worktree and locked worktrees SHALL NOT be discarded, and a worktree open in a Commit+ window SHALL NOT be discarded until that window is closed.
 
 #### Scenario: Discard a worktree with changes
 - **WHEN** worktree A has 2 uncommitted files and 1 unmerged commit and the user confirms discarding it
@@ -143,6 +143,17 @@ The user SHALL be able to remove a worktree and delete its branch after confirmi
 #### Scenario: Main worktree
 - **WHEN** the user selects the main worktree
 - **THEN** the discard action is not offered
+
+#### Scenario: Worktree open in a window
+- **WHEN** worktree A is open in its own Commit+ window and the user chooses to discard it
+- **THEN** the discard is refused with a message to close that window first
+
+### Requirement: Warn about files a discard cannot keep
+Untracked files the discard safety copy cannot keep SHALL be named in the discard confirmation as files Undo cannot restore. The discard SHALL be refused if such files appear after the user confirmed.
+
+#### Scenario: Untracked file too large for the safety copy
+- **WHEN** worktree A holds an untracked file over the snapshot size limit and the user chooses to discard it
+- **THEN** the confirmation names that file and says Undo cannot restore it
 
 ### Requirement: Stop and hand over when a land action conflicts
 When a merge, rebase, squash or cherry-pick stops on conflicts, the dashboard SHALL leave the affected worktree in Git's conflict state, open or bring forward the repository window of that worktree so the user can resolve it with the existing conflict tools, and SHALL NOT register an undo action.
