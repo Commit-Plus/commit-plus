@@ -255,6 +255,56 @@ final class AICommitMessageTests: XCTestCase {
     }
 
     @MainActor
+    func testControllerGeneratesForACallerProvidedSnapshot() async throws {
+        let loader = StubCommitChangeSnapshotLoader(currentFingerprint: "unused")
+        let controller = AIProviderController(
+            registry: AIProviderRegistry(providers: [StubCommitMessageProvider()]),
+            snapshotLoader: loader,
+            defaults: makeDefaults()
+        )
+        await controller.refreshAvailability()
+        let snapshot = CommitChangeSnapshot(fingerprint: "group-1", context: "Patch:\n+x", isTruncated: false)
+
+        let result = try await controller.generateCommitMessage(
+            repositoryURL: URL(fileURLWithPath: "/tmp/example"),
+            branchName: "main",
+            changeSource: .staged,
+            snapshot: snapshot,
+            currentFingerprint: { "group-1" },
+            recentCommitSubjects: []
+        )
+
+        XCTAssertEqual(result.text, "Generate commit message\n\nUse the provider seam")
+        let receivedBudget = await loader.receivedCharacterBudget()
+        XCTAssertNil(receivedBudget)
+    }
+
+    @MainActor
+    func testCallerProvidedSnapshotIsRejectedWhenItsFingerprintMoves() async throws {
+        let controller = AIProviderController(
+            registry: AIProviderRegistry(providers: [StubCommitMessageProvider()]),
+            snapshotLoader: StubCommitChangeSnapshotLoader(currentFingerprint: "unused"),
+            defaults: makeDefaults()
+        )
+        await controller.refreshAvailability()
+        let snapshot = CommitChangeSnapshot(fingerprint: "group-1", context: "Patch:\n+x", isTruncated: false)
+
+        do {
+            _ = try await controller.generateCommitMessage(
+                repositoryURL: URL(fileURLWithPath: "/tmp/example"),
+                branchName: "main",
+                changeSource: .staged,
+                snapshot: snapshot,
+                currentFingerprint: { "group-2" },
+                recentCommitSubjects: []
+            )
+            XCTFail("Expected the moved fingerprint to reject the response")
+        } catch let error as CommitMessageGenerationError {
+            XCTAssertEqual(error, .changesChanged(.staged))
+        }
+    }
+
+    @MainActor
     private func makeDefaults() -> UserDefaults {
         let suiteName = "AICommitMessageTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suiteName)!

@@ -54,7 +54,7 @@ struct HistoryCommitDetailView: View {
             if let commit = model.commit {
                 VStack(spacing: 0) {
                     if showsTabs { tabBar(commit) }
-                    if tab != .commit { CommitSummaryBar(commit: commit) }
+                    if tab != .commit { CommitSummaryBar(commit: commit, aiRuleNames: model.aiRuleNames) }
                     // Changes and the loaded tree stay mounted so switching tabs keeps their
                     // selection and scroll position instead of rebuilding them.
                     ZStack {
@@ -72,7 +72,8 @@ struct HistoryCommitDetailView: View {
                         }
                         if tab == .commit {
                             CommitInfoView(commit: commit, fullMessage: model.fullMessage,
-                                isLoadingMessage: model.isLoadingFullMessage, onSelectParent: onSelectCommit)
+                                isLoadingMessage: model.isLoadingFullMessage, aiRuleNames: model.aiRuleNames,
+                                onSelectParent: onSelectCommit)
                                 .zIndex(2)
                         }
                     }

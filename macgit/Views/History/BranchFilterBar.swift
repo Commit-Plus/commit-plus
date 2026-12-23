@@ -28,6 +28,7 @@ struct BranchFilterBar: View {
     @Binding var includeRemotes: Bool
     @Binding var onlyThisBranch: Bool
     @Binding var baseBranch: String?
+    @Binding var provenanceFilter: HistoryProvenanceFilter
     @Binding var searchText: String
 
     @State private var localBranches: [String] = []
@@ -132,7 +133,35 @@ struct BranchFilterBar: View {
                     .fixedSize()
                     .disabled(selectedFilter == .all)
                     .help("Show commits in the selected branch that are not in the comparison base.")
+
+                provenanceMenu
             }
+    }
+
+    private var provenanceMenu: some View {
+        let isActive = provenanceFilter != .all
+        return Menu {
+            Picker("AI Marker", selection: $provenanceFilter) {
+                ForEach(HistoryProvenanceFilter.allCases) { filter in
+                    Text(filter.title).tag(filter)
+                }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            HStack(spacing: 4) {
+                Image(systemName: "sparkles")
+                if isActive { Text(provenanceFilter.title).lineLimit(1) }
+            }
+            .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.bordered)
+        .tint(isActive ? .accentColor : nil)
+        .fixedSize()
+        .help(isActive ? "Showing \(provenanceFilter.title) commits" : "Filter commits by AI marker")
+        .accessibilityLabel("AI marker filter")
+        .pointingHandCursor()
     }
 
     private var comparisonPicker: some View {

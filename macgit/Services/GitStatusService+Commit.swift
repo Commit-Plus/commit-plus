@@ -209,16 +209,24 @@ extension GitStatusService {
         await commitHistory(allBranches: allBranches, limit: 500, skip: 0, in: repositoryURL)
     }
 
-    func commitHistory(allBranches: Bool, limit: Int, skip: Int = 0, in repositoryURL: URL) async -> [Commit] {
+    func commitHistory(
+        allBranches: Bool,
+        limit: Int,
+        skip: Int = 0,
+        provenance: HistoryProvenance = .none,
+        in repositoryURL: URL
+    ) async -> [Commit] {
+        guard let provenanceArguments = provenance.logArguments else { return [] }
         var arguments = ["log", "--topo-order"]
         if allBranches {
             arguments.append(contentsOf: Self.allRefsExcludingCheckpoints)
         }
         arguments.append(contentsOf: [
             "--format=%H%x00%P%x00%s%x00%an%x00%ae%x00%ad%x00%D",
-            "--date=iso-strict",
-            "--max-count", "\(limit)"
+            "--date=iso-strict"
         ])
+        arguments.append(contentsOf: provenanceArguments)
+        arguments.append(contentsOf: ["--max-count", "\(limit)"])
         if skip > 0 {
             arguments.append(contentsOf: ["--skip", "\(skip)"])
         }
@@ -230,10 +238,18 @@ extension GitStatusService {
         await commitHistory(branch: branch, limit: 500, skip: 0, in: repositoryURL)
     }
 
-    func commitHistory(branch: String, limit: Int, skip: Int = 0, in repositoryURL: URL) async -> [Commit] {
+    func commitHistory(
+        branch: String,
+        limit: Int,
+        skip: Int = 0,
+        provenance: HistoryProvenance = .none,
+        in repositoryURL: URL
+    ) async -> [Commit] {
+        guard let provenanceArguments = provenance.logArguments else { return [] }
         let arguments = commitLogArguments(
             allBranches: false,
             branch: branch,
+            provenanceArguments: provenanceArguments,
             limit: limit,
             skip: skip
         )
@@ -248,6 +264,7 @@ extension GitStatusService {
         query: String = "",
         limit: Int,
         skip: Int = 0,
+        provenance: HistoryProvenance = .none,
         in repositoryURL: URL
     ) async -> [Commit] {
         // Resolve both endpoints before constructing the range. Reuse the same
@@ -256,9 +273,13 @@ extension GitStatusService {
               let baseHash = await tipHash(for: base, in: repositoryURL) else { return [] }
         let range = "\(baseHash)..\(branchHash)"
         if query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return await commitHistory(branch: range, limit: limit, skip: skip, in: repositoryURL)
+            return await commitHistory(
+                branch: range, limit: limit, skip: skip, provenance: provenance, in: repositoryURL
+            )
         }
-        return await searchCommitHistory(branch: range, query: query, limit: limit, skip: skip, in: repositoryURL)
+        return await searchCommitHistory(
+            branch: range, query: query, limit: limit, skip: skip, provenance: provenance, in: repositoryURL
+        )
     }
 
     func fullCommitMessage(for hash: String, in repositoryURL: URL) async -> String? {
@@ -278,6 +299,7 @@ extension GitStatusService {
         query: String,
         limit: Int,
         skip: Int = 0,
+        provenance: HistoryProvenance = .none,
         in repositoryURL: URL
     ) async -> [Commit] {
         await searchCommitHistory(
@@ -286,6 +308,7 @@ extension GitStatusService {
             query: query,
             limit: limit,
             skip: skip,
+            provenance: provenance,
             in: repositoryURL
         )
     }
@@ -295,6 +318,7 @@ extension GitStatusService {
         query: String,
         limit: Int,
         skip: Int = 0,
+        provenance: HistoryProvenance = .none,
         in repositoryURL: URL
     ) async -> [Commit] {
         await searchCommitHistory(
@@ -303,6 +327,7 @@ extension GitStatusService {
             query: query,
             limit: limit,
             skip: skip,
+            provenance: provenance,
             in: repositoryURL
         )
     }
@@ -358,12 +383,14 @@ extension GitStatusService {
         query: String,
         limit: Int,
         skip: Int,
+        provenance: HistoryProvenance,
         in repositoryURL: URL
     ) async -> [Commit] {
+        guard let provenanceArguments = provenance.logArguments else { return [] }
         let normalizedQuery = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !normalizedQuery.isEmpty else { return [] }
 
-        let authorQuery = NSRegularExpression.escapedPattern(for: normalizedQuery)
+        let authorQuery = AIProvenancePattern.escapedForExtendedRegex(normalizedQuery)
         let authorLimit = max(limit + skip + limit, limit)
 
         let authorOutput = (try? await runGit(
@@ -371,6 +398,7 @@ extension GitStatusService {
                 allBranches: allBranches,
                 branch: branch,
                 authorQuery: authorQuery,
+                provenanceArguments: provenanceArguments,
                 limit: authorLimit,
                 skip: 0
             ),
@@ -381,7 +409,8 @@ extension GitStatusService {
         let orderedHashesOutput = (try? await runGit(
             arguments: orderedCommitHashesArguments(
                 allBranches: allBranches,
-                branch: branch
+                branch: branch,
+                provenanceArguments: provenanceArguments
             ),
             in: repositoryURL
         )) ?? ""
@@ -403,7 +432,7 @@ extension GitStatusService {
                     "log", "--no-walk",
                     "--format=%H%x00%P%x00%s%x00%an%x00%ae%x00%ad%x00%D",
                     "--date=iso-strict"
-                ] + pageHashes,
+                ] + provenanceArguments + pageHashes,
                 in: repositoryURL
             )) ?? ""
         }
@@ -424,12 +453,15 @@ extension GitStatusService {
         allBranches: Bool,
         branch: String? = nil,
         authorQuery: String? = nil,
+        provenanceArguments: [String] = [],
         limit: Int,
         skip: Int = 0
     ) -> [String] {
-        var arguments = baseCommitLogArguments(allBranches: allBranches, branch: branch)
+        var arguments = baseCommitLogArguments(
+            allBranches: allBranches, branch: branch, provenanceArguments: provenanceArguments
+        )
         if let authorQuery {
-            arguments.append(contentsOf: ["--author", authorQuery, "-i"])
+            arguments.append(contentsOf: ["-E", "--author", authorQuery, "-i"])
         }
         arguments.append(contentsOf: ["--max-count", "\(limit)"])
         if skip > 0 {
@@ -440,11 +472,13 @@ extension GitStatusService {
 
     private func orderedCommitHashesArguments(
         allBranches: Bool,
-        branch: String? = nil
+        branch: String? = nil,
+        provenanceArguments: [String] = []
     ) -> [String] {
         var arguments = baseCommitLogArguments(
             allBranches: allBranches,
             branch: branch,
+            provenanceArguments: provenanceArguments,
             format: "%H"
         )
         arguments.removeAll { $0 == "--date=iso-strict" }
@@ -454,6 +488,7 @@ extension GitStatusService {
     private func baseCommitLogArguments(
         allBranches: Bool,
         branch: String? = nil,
+        provenanceArguments: [String] = [],
         format: String = "%H%x00%P%x00%s%x00%an%x00%ae%x00%ad%x00%D"
     ) -> [String] {
         var arguments = ["log", "--topo-order"]
@@ -466,6 +501,7 @@ extension GitStatusService {
             "--format=\(format)",
             "--date=iso-strict"
         ])
+        arguments.append(contentsOf: provenanceArguments)
         return arguments
     }
 }

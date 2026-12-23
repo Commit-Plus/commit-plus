@@ -12,6 +12,7 @@ final class HistoryCommitTableController: NSObject, NSTableViewDataSource, NSTab
     private var customActionStore: CustomActionStore?
     private(set) var textScale: CGFloat = 1
     private var worktreeBranches: Set<String> = []
+    private var provenance: [String: [String]] = [:]
     private(set) var rows = HistoryRows(commits: [], graphModel: nil, hasMore: false, version: -1,
                                       change: .reload(preserveViewport: false), indexByHash: [:])
     private var appliedVersion = -1
@@ -96,7 +97,8 @@ final class HistoryCommitTableController: NSObject, NSTableViewDataSource, NSTab
 
     func apply(listModel: HistoryListModel, actions: HistoryCommitActionController,
                customActionStore: CustomActionStore, repositoryURL: URL, textScale: CGFloat,
-               worktreeBranches: Set<String>, rows: HistoryRows, selection: HistoryCommitSelection,
+               worktreeBranches: Set<String>, provenance: [String: [String]],
+               rows: HistoryRows, selection: HistoryCommitSelection,
                scrollRequest: HistoryScrollRequest?, dragActive: Set<String>) {
         self.listModel = listModel
         self.actions = actions
@@ -150,8 +152,9 @@ final class HistoryCommitTableController: NSObject, NSTableViewDataSource, NSTab
             restoreViewport(anchor)
             appliedTextScale = textScale
         }
-        if self.worktreeBranches != worktreeBranches {
+        if self.worktreeBranches != worktreeBranches || self.provenance != provenance {
             self.worktreeBranches = worktreeBranches
+            self.provenance = provenance
             let messageColumn = tableView.column(withIdentifier: NSUserInterfaceItemIdentifier("message"))
             // Include rows prepared outside the visible rect so scrolling never reveals stale badges.
             var liveRows = IndexSet()
@@ -233,7 +236,8 @@ final class HistoryCommitTableController: NSObject, NSTableViewDataSource, NSTab
             let cell = tableView.makeView(withIdentifier: id, owner: self) as? HistoryMessageCellView ?? HistoryMessageCellView()
             cell.identifier = id
             cell.configure(commit: commit, colorIndex: rows.graphModel?.commitMetadata[commit.hash]?.colorIndex,
-                           worktreeBranches: worktreeBranches, textScale: textScale)
+                           worktreeBranches: worktreeBranches,
+                           aiRuleNames: provenance[commit.hash] ?? [], textScale: textScale)
             return cell
         default:
             let cell = tableView.makeView(withIdentifier: id, owner: self) as? HistoryTextCellView ?? HistoryTextCellView()

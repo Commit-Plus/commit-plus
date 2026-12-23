@@ -27,6 +27,8 @@ struct AIProvidersSettingsView: View {
     @State private var configuringProviderID: AIProviderID?
     @State private var removingProviderID: AIProviderID?
     @State private var errorMessage: String?
+    @State private var isEditingProvenanceRules = false
+    @AppStorage(AIProvenanceSettings.addTrailerKey) private var addsProvenanceTrailer = false
 
     var body: some View {
         Form {
@@ -94,9 +96,22 @@ struct AIProvidersSettingsView: View {
             } footer: {
                 Text("Use your own API key with a supported provider, or connect your ChatGPT plan or GitHub Copilot account. Credentials stay on this Mac and are never synced.")
             }
+
+            Section {
+                Toggle("Add an AI trailer to generated commit messages", isOn: $addsProvenanceTrailer)
+                LabeledContent("Detection") {
+                    Button("Edit Detection Rules…") { isEditingProvenanceRules = true }
+                        .pointingHandCursor()
+                }
+            } header: {
+                Text("AI Provenance")
+            } footer: {
+                Text("History, commit details, and Blame mark commits whose message matches a detection rule, such as a co-author trailer from a coding agent. In rules, * matches any run of characters. A missing marker does not prove that a person wrote the commit. The trailer is Assisted-by: Commit+ AI (provider), and you can edit it before committing. Rules and this setting stay on this Mac.")
+            }
         }
         .formStyle(.grouped)
         .navigationTitle("AI")
+        .replacingSheet(isPresented: $isEditingProvenanceRules) { AIProvenanceRulesSheet() }
         .replacingSheet(item: configuringDescriptor) { descriptor in
             AIProviderConfigurationSheet(
                 descriptor: descriptor,

@@ -21,7 +21,9 @@ struct HistoryScreen: View {
     @State private var fileActions: RevisionFileActionCenter
     /// Per window; the last choice is saved only as the default for windows opened later.
     @State private var detailCollapsed = UserDefaults.standard.bool(forKey: "history.detailCollapsed")
+    @AppStorage(AIProvenanceSettings.rulesKey) private var provenanceRulesData = Data()
     @State private var onlyThisBranch = false
+    @State private var provenanceFilter = HistoryProvenanceFilter.all
     @State private var baseBranch: String?
     @State private var searchText = ""
     @State private var needsRefresh = true
@@ -44,6 +46,7 @@ struct HistoryScreen: View {
         let storedSize = UserDefaults.standard.integer(forKey: "advanced.historyLoadSize")
         let list = HistoryListModel(repositoryURL: repositoryURL, branchFilter: branchFilter.wrappedValue,
             selectedBranch: selectedBranch,
+            provenanceRules: AIProvenanceSettings().ruleSet,
             pageSize: HistoryLoadSize(rawValue: storedSize)?.rawValue ?? HistoryLoadSize.balanced.rawValue)
         _listModel = State(initialValue: list)
         _detailModel = State(initialValue: HistoryCommitDetailModel(repositoryURL: repositoryURL))
@@ -65,14 +68,17 @@ struct HistoryScreen: View {
         VStack(spacing: 0) {
             BranchFilterBar(repositoryURL: repositoryURL, selectedFilter: $branchFilter,
                 includeRemotes: $includeRemotes, onlyThisBranch: $onlyThisBranch,
-                baseBranch: $baseBranch, searchText: $searchText)
+                baseBranch: $baseBranch, provenanceFilter: $provenanceFilter,
+                searchText: $searchText)
             if listModel.phase == .initialLoading && listModel.rows.commits.isEmpty && listModel.selectedCommit == nil {
                 ProgressView("Loading history…").frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if listModel.rows.commits.isEmpty && listModel.selectedCommit == nil {
                 EmptyStateView(icon: "clock.arrow.circlepath",
-                    message: listModel.activeSearchQuery.isEmpty ? "No commits to display" : "No matching commits",
+                    message: HistoryLoadPolicy.emptyMessage(searchQuery: listModel.activeSearchQuery,
+                        provenance: provenanceFilter),
                     detail: HistoryLoadPolicy.emptyDetail(onlyThisBranch: onlyThisBranch, filter: branchFilter,
-                        baseBranch: baseBranch, searchQuery: listModel.activeSearchQuery))
+                        baseBranch: baseBranch, searchQuery: listModel.activeSearchQuery,
+                        provenance: provenanceFilter))
             } else {
                 ZStack(alignment: .top) {
                     PersistentVSplit(autosaveName: "HistoryMainSplit", minimumTopHeight: 200,
@@ -87,9 +93,11 @@ struct HistoryScreen: View {
                                             .frame(maxWidth: .infinity, maxHeight: .infinity)
                                     } else {
                                         EmptyStateView(icon: "clock.arrow.circlepath",
-                                            message: listModel.activeSearchQuery.isEmpty ? "No commits to display" : "No matching commits",
+                                            message: HistoryLoadPolicy.emptyMessage(
+                                                searchQuery: listModel.activeSearchQuery, provenance: provenanceFilter),
                                             detail: HistoryLoadPolicy.emptyDetail(onlyThisBranch: onlyThisBranch, filter: branchFilter,
-                                                baseBranch: baseBranch, searchQuery: listModel.activeSearchQuery))
+                                                baseBranch: baseBranch, searchQuery: listModel.activeSearchQuery,
+                                                provenance: provenanceFilter))
                                     }
                                 } else {
                                     HistoryCommitTable(listModel: listModel, actions: actions,
@@ -134,6 +142,12 @@ struct HistoryScreen: View {
         .onChange(of: branchFilter) { _, value in listModel.branchFilter = value }
         .onChange(of: onlyThisBranch) { _, value in listModel.onlyThisBranch = value }
         .onChange(of: baseBranch) { _, value in listModel.baseBranch = value }
+        .onChange(of: provenanceFilter) { _, value in listModel.provenanceFilter = value }
+        .onChange(of: provenanceRulesData) { _, data in
+            let rules = AIProvenanceSettings.ruleSet(from: data)
+            listModel.provenanceRules = rules
+            detailModel.provenanceRules = rules
+        }
         .onChange(of: selectedBranch) { _, reference in
             listModel.selectedBranch = reference
             guard let reference, listModel.selectReferenceTipIfLoaded(reference) else { return }

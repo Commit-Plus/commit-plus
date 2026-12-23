@@ -119,6 +119,12 @@ private struct FileBlameGutter: View {
         }
     }
 
+    private func blameTooltip(for commit: FileBlameCommit, hash: String) -> String {
+        var text = "\(commit.summary)\n\(commit.author) <\(commit.email)>\n\(commit.hash)"
+        if let names = controller.provenance[hash] { text += "\nAI-assisted: " + names.joined(separator: ", ") }
+        return text
+    }
+
     @ViewBuilder private func label(for group: FileBlameController.Group) -> some View {
         if let commit = controller.commits[group.hash] {
             let uncommitted = group.hash.allSatisfy { $0 == "0" }
@@ -127,6 +133,10 @@ private struct FileBlameGutter: View {
                 Text(uncommitted ? "Not committed yet" : commit.summary)
                     .lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: 4)
+                if let names = controller.provenance[group.hash] {
+                    Image(systemName: "sparkles").foregroundStyle(.purple).fixedSize()
+                        .accessibilityLabel("AI-assisted: " + names.joined(separator: ", "))
+                }
                 if !uncommitted {
                     Text(commit.date, format: .dateTime.day().month().year())
                         .foregroundStyle(.secondary).lineLimit(1).fixedSize()
@@ -138,7 +148,7 @@ private struct FileBlameGutter: View {
             .font(.system(size: 11).scaled(by: textScale))
             .padding(.horizontal, 8)
             .contentShape(Rectangle())
-            .help("\(commit.summary)\n\(commit.author) <\(commit.email)>\n\(commit.hash)")
+            .help(blameTooltip(for: commit, hash: group.hash))
             .contextMenu {
                 Button("Copy Commit SHA") {
                     NSPasteboard.general.clearContents()

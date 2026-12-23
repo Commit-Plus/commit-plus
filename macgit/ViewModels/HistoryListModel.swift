@@ -36,6 +36,18 @@ final class HistoryListModel {
             rebaseAvailability = HistoryRebaseAvailability()
             worktreeBranches = []
             worktreeBranchesToken += 1
+            resetProvenance()
+        }
+    }
+    var provenanceFilter: HistoryProvenanceFilter {
+        didSet { if provenanceFilter != oldValue { invalidateLoad() } }
+    }
+    var provenanceRules: AIProvenanceRuleSet {
+        didSet {
+            guard provenanceRules != oldValue else { return }
+            if provenanceFilter != .all { invalidateLoad() }
+            resetProvenance()
+            scheduleProvenance(for: rows.commits.map(\.hash))
         }
     }
     var branchFilter: HistoryBranchFilter { didSet { if branchFilter != oldValue { invalidateLoad() } } }
@@ -58,6 +70,8 @@ final class HistoryListModel {
     private(set) var rebaseAvailability = HistoryRebaseAvailability()
     /// Local branches checked out in other worktrees; their ref badges use a folder icon.
     private(set) var worktreeBranches: Set<String> = []
+    /// AI rule names per commit hash. Filled after rows are published, so it never delays the list.
+    private(set) var provenance: [String: [String]] = [:]
     private(set) var phase: Phase = .idle
     private(set) var scrollRequest: HistoryScrollRequest?
     private(set) var dragActiveHashes: Set<String> = []
@@ -69,6 +83,9 @@ final class HistoryListModel {
     @ObservationIgnored private var generation = UUID()
     /// Bumped per worktree-branch fetch so an older result never overwrites a newer one.
     @ObservationIgnored private var worktreeBranchesToken = 0
+    @ObservationIgnored private var provenanceEpoch = 0
+    @ObservationIgnored private var provenanceRequested: Set<String> = []
+    @ObservationIgnored private var provenanceTasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var publishedKey: String?
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var pageTask: Task<Void, Never>?
@@ -93,6 +110,7 @@ final class HistoryListModel {
         let query: String
         let onlyThisBranch: Bool
         let base: String?
+        let provenance: HistoryProvenance
     }
 
     init(
@@ -101,6 +119,8 @@ final class HistoryListModel {
         onlyThisBranch: Bool = false,
         baseBranch: String? = nil,
         selectedBranch: String? = nil,
+        provenanceFilter: HistoryProvenanceFilter = .all,
+        provenanceRules: AIProvenanceRuleSet = .defaults,
         pageSize: Int = HistoryLoadSize.balanced.rawValue
     ) {
         self.repositoryURL = repositoryURL
@@ -108,6 +128,8 @@ final class HistoryListModel {
         self.onlyThisBranch = onlyThisBranch
         self.baseBranch = baseBranch
         self.selectedBranch = selectedBranch
+        self.provenanceFilter = provenanceFilter
+        self.provenanceRules = provenanceRules
         self.pageSize = max(1, pageSize)
         paging = HistoryPagingState(pageSize: max(1, pageSize))
     }
@@ -117,7 +139,12 @@ final class HistoryListModel {
         repositoryURL.absoluteString + "|" + HistoryLoadPolicy.loadKey(
             filter: branchFilter, searchQuery: activeSearchQuery, pageSize: pageSize,
             onlyThisBranch: onlyThisBranch, baseBranch: baseBranch
-        )
+        ) + provenanceKey
+    }
+
+    private var provenanceKey: String {
+        guard provenanceFilter != .all else { return "" }
+        return "|ai:\(provenanceFilter.rawValue):" + provenanceRules.usablePatterns.joined(separator: "\u{1f}")
     }
 
     var selectedHashesInDisplayOrder: [String] {
@@ -317,7 +344,9 @@ final class HistoryListModel {
 
     func revealReferenceTip(_ reference: String) async -> Bool {
         if selectReferenceTipIfLoaded(reference) { return true }
-        guard branchFilter == .all, activeSearchQuery.isEmpty, publishedKey == loadKey else { return false }
+        // A filtered list may not contain the tip, so paging for it could load the whole history.
+        guard branchFilter == .all, provenanceFilter == .all, activeSearchQuery.isEmpty,
+              publishedKey == loadKey else { return false }
         let requestedGeneration = generation
         let requestedKey = loadKey
         let hash = await GitStatusService.shared.tipHash(for: reference, in: repositoryURL)
@@ -395,7 +424,8 @@ final class HistoryListModel {
 
     private func currentRequest() -> Request {
         Request(key: loadKey, generation: generation, repositoryURL: repositoryURL,
-                filter: branchFilter, query: activeSearchQuery, onlyThisBranch: onlyThisBranch, base: baseBranch)
+                filter: branchFilter, query: activeSearchQuery, onlyThisBranch: onlyThisBranch, base: baseBranch,
+                provenance: HistoryProvenance(filter: provenanceFilter, ruleSet: provenanceRules))
     }
 
     private func isCurrent(_ request: Request) -> Bool {
@@ -442,6 +472,30 @@ final class HistoryListModel {
         rows = HistoryRows(commits: commits, graphModel: graphResult.model, hasMore: hasMore,
                            version: rows.version + 1, change: change, indexByHash: index)
         storeSnapshot()
+        scheduleProvenance(for: displayHashes)
+    }
+
+    private func resetProvenance() {
+        provenanceEpoch += 1
+        provenanceTasks.values.forEach { $0.cancel() }
+        provenanceTasks = [:]
+        provenanceRequested = []
+        if !provenance.isEmpty { provenance = [:] }
+    }
+
+    private func scheduleProvenance(for hashes: [String]) {
+        let pending = hashes.filter { provenanceRequested.insert($0).inserted }
+        guard !pending.isEmpty, provenanceRules.hasUsablePatterns else { return }
+        let epoch = provenanceEpoch
+        let url = repositoryURL
+        let rules = provenanceRules
+        let id = UUID()
+        provenanceTasks[id] = Task { [weak self] in
+            let found = await GitStatusService.shared.aiProvenance(for: pending, ruleSet: rules, in: url)
+            guard let self, !Task.isCancelled, self.provenanceEpoch == epoch else { return }
+            self.provenanceTasks[id] = nil
+            if !found.isEmpty { self.provenance.merge(found) { _, new in new } }
+        }
     }
 
     private func commit(_ hash: String) -> Commit? {
@@ -487,21 +541,25 @@ final class HistoryListModel {
             let branch: String
             if case .ref(let ref) = scope { branch = ref } else { branch = "HEAD" }
             return await service.branchOnlyCommitHistory(branch: branch, base: base, query: request.query,
-                                                        limit: limit, skip: skip, in: request.repositoryURL)
+                                                        limit: limit, skip: skip, provenance: request.provenance,
+                                                        in: request.repositoryURL)
         }
         if case .ref(let ref) = scope {
             if request.query.isEmpty {
-                return await service.commitHistory(branch: ref, limit: limit, skip: skip, in: request.repositoryURL)
+                return await service.commitHistory(branch: ref, limit: limit, skip: skip,
+                                                   provenance: request.provenance, in: request.repositoryURL)
             }
             return await service.searchCommitHistory(branch: ref, query: request.query,
-                                                     limit: limit, skip: skip, in: request.repositoryURL)
+                                                     limit: limit, skip: skip, provenance: request.provenance,
+                                                     in: request.repositoryURL)
         }
         let allBranches = request.filter == .all
         if request.query.isEmpty {
             return await service.commitHistory(allBranches: allBranches, limit: limit, skip: skip,
-                                               in: request.repositoryURL)
+                                               provenance: request.provenance, in: request.repositoryURL)
         }
         return await service.searchCommitHistory(allBranches: allBranches, query: request.query,
-                                                 limit: limit, skip: skip, in: request.repositoryURL)
+                                                 limit: limit, skip: skip, provenance: request.provenance,
+                                                 in: request.repositoryURL)
     }
 }

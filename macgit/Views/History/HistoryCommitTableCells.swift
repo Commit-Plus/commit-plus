@@ -37,17 +37,19 @@ final class HistoryGraphCellView: NSTableCellView {
 final class HistoryMessageCellView: NSTableCellView {
     private let badges = (0..<3).map { _ in HistoryRefBadgeView() }
     private let overflow = NSTextField(labelWithString: "")
+    private let aiBadge = HistoryAIBadgeView()
     private let message = NSTextField(labelWithString: "")
     override var backgroundStyle: NSView.BackgroundStyle {
         didSet {
             let emphasized = backgroundStyle == .emphasized
             message.textColor = emphasized ? .alternateSelectedControlTextColor : .labelColor
+            aiBadge.setEmphasized(emphasized)
             overflow.textColor = emphasized ? .alternateSelectedControlTextColor : .secondaryLabelColor
         }
     }
     override init(frame: NSRect) {
         super.init(frame: frame)
-        let stack = NSStackView(views: badges.map { $0 as NSView } + [overflow, message])
+        let stack = NSStackView(views: badges.map { $0 as NSView } + [overflow, aiBadge, message])
         stack.spacing = 4
         stack.translatesAutoresizingMaskIntoConstraints = false
         addSubview(stack)
@@ -61,10 +63,14 @@ final class HistoryMessageCellView: NSTableCellView {
         message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         overflow.setContentCompressionResistancePriority(.required, for: .horizontal)
         overflow.textColor = .secondaryLabelColor
+        aiBadge.isHidden = true
+        aiBadge.setContentCompressionResistancePriority(.required, for: .horizontal)
         textField = message
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
-    func configure(commit: Commit, colorIndex: Int?, worktreeBranches: Set<String>, textScale: CGFloat) {
+    func configure(commit: Commit, colorIndex: Int?, worktreeBranches: Set<String>,
+                   aiRuleNames: [String], textScale: CGFloat) {
+        aiBadge.configure(ruleNames: aiRuleNames, textScale: textScale)
         for (index, badge) in badges.enumerated() {
             badge.isHidden = index >= commit.refs.count
             if !badge.isHidden {

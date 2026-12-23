@@ -5,6 +5,7 @@ import SwiftUI
 /// One-line commit identity: avatar, author, short hash, date and subject.
 struct CommitSummaryBar: View {
     let commit: Commit
+    var aiRuleNames: [String] = []
     @Environment(\.appTextScale) private var textScale
 
     var body: some View {
@@ -20,12 +21,30 @@ struct CommitSummaryBar: View {
             Text(commit.displaySubject)
                 .fontWeight(.medium).lineLimit(1).truncationMode(.tail)
                 .padding(.leading, 4)
+            if !aiRuleNames.isEmpty { AIProvenanceBadge(ruleNames: aiRuleNames) }
             Spacer(minLength: 0)
         }
         .font(.system(size: 12).scaled(by: textScale))
         .padding(.horizontal, 12).padding(.vertical, 6)
         .overlay(alignment: .bottom) { Rectangle().fill(.separator).frame(height: 0.5) }
         .accessibilityElement(children: .combine)
+    }
+}
+
+/// Small sparkles capsule shown next to commits whose message carries an AI marker.
+struct AIProvenanceBadge: View {
+    let ruleNames: [String]
+    @Environment(\.appTextScale) private var textScale
+
+    var body: some View {
+        let description = "AI-assisted: " + ruleNames.joined(separator: ", ")
+        Image(systemName: "sparkles")
+            .font(.system(size: 10, weight: .semibold).scaled(by: textScale))
+            .foregroundStyle(.purple)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Color.purple.opacity(0.16), in: Capsule())
+            .help(description)
+            .accessibilityLabel(description)
     }
 }
 
@@ -72,6 +91,7 @@ struct CommitInfoView: View {
     let commit: Commit
     let fullMessage: String?
     let isLoadingMessage: Bool
+    var aiRuleNames: [String] = []
     var onSelectParent: ((String) -> Void)? = nil
     @Environment(\.appTextScale) private var textScale
     @State private var copiedHash = false
@@ -106,6 +126,17 @@ struct CommitInfoView: View {
                                 HStack(spacing: 4) { ForEach(commit.refs, id: \.self) { RefLabel(text: $0) } }
                             }
                             .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        }
+                    }
+                    if !aiRuleNames.isEmpty {
+                        row("AI") {
+                            HStack(spacing: 6) {
+                                Image(systemName: "sparkles").foregroundStyle(.purple)
+                                Text(aiRuleNames.joined(separator: ", "))
+                                    .font(.system(size: 12).scaled(by: textScale))
+                                    .textSelection(.enabled)
+                            }
+                            .help("AI-assisted: " + aiRuleNames.joined(separator: ", "))
                         }
                     }
                     row("SHA") {

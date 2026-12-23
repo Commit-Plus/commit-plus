@@ -28,6 +28,9 @@ final class FileBlameController {
     private(set) var groupIndexByLine: [Int] = []
     private(set) var isLoading = false
     private(set) var error: String?
+    /// AI rule names per blamed commit, filled after the blame itself is shown.
+    private(set) var provenance: [String: [String]] = [:]
+    @ObservationIgnored private var provenanceTask: Task<Void, Never>?
     @ObservationIgnored private var historyTask: Task<Void, Never>?
     @ObservationIgnored private var blameTask: Task<Void, Never>?
 
@@ -85,11 +88,26 @@ final class FileBlameController {
     func cancel() {
         historyTask?.cancel()
         blameTask?.cancel()
+        provenanceTask?.cancel()
         isLoading = false
+    }
+
+    private func annotateProvenance(for hashes: [String], revision: String, path: String) {
+        provenanceTask?.cancel()
+        provenance = [:]
+        let rules = AIProvenanceSettings().ruleSet
+        provenanceTask = Task { [weak self] in
+            guard let self else { return }
+            let found = await GitStatusService.shared.aiProvenance(for: hashes, ruleSet: rules, in: repositoryURL)
+            guard !Task.isCancelled, self.revision == revision, self.path == path else { return }
+            provenance = found
+        }
     }
 
     private func loadBlame() {
         blameTask?.cancel()
+        provenanceTask?.cancel()
+        provenance = [:]
         isLoading = true
         error = nil
         let revision = revision, path = path
@@ -103,6 +121,7 @@ final class FileBlameController {
                 }
                 apply(blame)
                 isLoading = false
+                annotateProvenance(for: Array(blame.commits.keys), revision: revision, path: path)
             } catch {
                 guard !Task.isCancelled, self.revision == revision, self.path == path else { return }
                 apply(FileBlame(lines: [], commits: [:]))

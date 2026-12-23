@@ -166,12 +166,25 @@ enum HistoryLoadPolicy {
         return "\(filter.storageValue)|\(searchQuery)|\(pageSize)|\(comparison)"
     }
 
+    static func emptyMessage(searchQuery: String, provenance: HistoryProvenanceFilter = .all) -> String {
+        if !searchQuery.isEmpty { return "No matching commits" }
+        switch provenance {
+        case .all: return "No commits to display"
+        case .aiAssisted: return "No AI-assisted commits"
+        case .noMarker: return "No commits without an AI marker"
+        }
+    }
+
     static func emptyDetail(
         onlyThisBranch: Bool,
         filter: HistoryBranchFilter,
         baseBranch: String?,
-        searchQuery: String
+        searchQuery: String,
+        provenance: HistoryProvenanceFilter = .all
     ) -> String {
+        if provenance != .all, !(onlyThisBranch && filter != .all && baseBranch == nil) {
+            return "Change the AI filter to see more commits"
+        }
         if onlyThisBranch && filter != .all {
             guard let baseBranch else { return "Choose a base branch to compare against" }
             return searchQuery.isEmpty

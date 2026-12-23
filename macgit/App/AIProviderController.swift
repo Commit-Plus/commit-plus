@@ -586,6 +586,50 @@ final class AIProviderController: ObservableObject {
         changeSource: CommitChangeSource,
         recentCommitSubjects: [String]
     ) async throws -> GeneratedCommitMessage {
+        let loader = snapshotLoader
+        return try await generateCommitMessage(
+            repositoryURL: repositoryURL,
+            branchName: branchName,
+            changeSource: changeSource,
+            recentCommitSubjects: recentCommitSubjects,
+            loadSnapshot: { budget in
+                try await loader.commitChangeSnapshot(in: repositoryURL, source: changeSource, characterBudget: budget)
+            },
+            currentFingerprint: {
+                try await loader.changesFingerprint(in: repositoryURL, source: changeSource)
+            }
+        )
+    }
+
+    /// Writes a message for changes the caller already read, such as one commit of a split.
+    /// The caller builds `snapshot` within `selectedDescriptor.inputCharacterBudget` and
+    /// `currentFingerprint` reports whether the same changes are still current afterwards.
+    func generateCommitMessage(
+        repositoryURL: URL,
+        branchName: String?,
+        changeSource: CommitChangeSource,
+        snapshot: CommitChangeSnapshot,
+        currentFingerprint: @escaping () async throws -> String,
+        recentCommitSubjects: [String]
+    ) async throws -> GeneratedCommitMessage {
+        try await generateCommitMessage(
+            repositoryURL: repositoryURL,
+            branchName: branchName,
+            changeSource: changeSource,
+            recentCommitSubjects: recentCommitSubjects,
+            loadSnapshot: { _ in snapshot },
+            currentFingerprint: currentFingerprint
+        )
+    }
+
+    private func generateCommitMessage(
+        repositoryURL: URL,
+        branchName: String?,
+        changeSource: CommitChangeSource,
+        recentCommitSubjects: [String],
+        loadSnapshot: (Int) async throws -> CommitChangeSnapshot,
+        currentFingerprint: () async throws -> String
+    ) async throws -> GeneratedCommitMessage {
         guard !isGenerating else {
             throw CommitMessageGenerationError.providerUnavailable("A commit message is already being generated.")
         }
@@ -613,11 +657,7 @@ final class AIProviderController: ObservableObject {
 
         try validateProviderAccess(provider.descriptor)
 
-        let snapshot = try await snapshotLoader.commitChangeSnapshot(
-            in: repositoryURL,
-            source: changeSource,
-            characterBudget: provider.descriptor.inputCharacterBudget
-        )
+        let snapshot = try await loadSnapshot(provider.descriptor.inputCharacterBudget)
         try validateCommitMessageGeneration(generationID)
         let request = CommitMessageGenerationRequest(
             repositoryName: repositoryURL.lastPathComponent,
@@ -629,15 +669,16 @@ final class AIProviderController: ObservableObject {
         try validateProviderAccess(provider.descriptor)
         let generated = try await provider.generateCommitMessage(request: request)
         try validateCommitMessageGeneration(generationID)
-        let currentFingerprint = try await snapshotLoader.changesFingerprint(
-            in: repositoryURL,
-            source: changeSource
-        )
+        let latestFingerprint = try await currentFingerprint()
         try validateCommitMessageGeneration(generationID)
-        guard providerID == selectedProviderID, currentFingerprint == snapshot.fingerprint else {
+        guard providerID == selectedProviderID, latestFingerprint == snapshot.fingerprint else {
             throw CommitMessageGenerationError.changesChanged(changeSource)
         }
-        return generated
+        guard AIProvenanceSettings(defaults: defaults).addsTrailer else { return generated }
+        return GeneratedCommitMessage(
+            subject: generated.subject,
+            body: AIProvenanceTrailer.appending(to: generated.body, providerName: provider.descriptor.displayName)
+        )
     }
 
     func cancelCommitMessageGeneration() {

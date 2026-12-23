@@ -44,6 +44,17 @@ final class HistoryCommitDetailModel {
     }
     private(set) var diff: (commit: String, path: String, hunks: [DiffHunk])?
     private(set) var fullMessage: String?
+    /// Names of the AI rules the shown commit matches; loaded for the shown hash, so it
+    /// also works for commits outside the loaded History rows.
+    private(set) var aiRuleNames: [String] = []
+    var provenanceRules: AIProvenanceRuleSet = AIProvenanceSettings().ruleSet {
+        didSet {
+            guard provenanceRules != oldValue else { return }
+            provenanceCache.removeAll()
+            aiRuleNames = []
+            loadProvenance()
+        }
+    }
     private(set) var isLoadingFullMessage = false
     /// True while the full message is on screen (the Commit tab), so it loads with each commit.
     var needsFullMessage = false {
@@ -62,6 +73,8 @@ final class HistoryCommitDetailModel {
     @ObservationIgnored private var loadTask: Task<Void, Never>?
     @ObservationIgnored private var diffTask: Task<Void, Never>?
     @ObservationIgnored private var messageTask: Task<Void, Never>?
+    @ObservationIgnored private var provenanceTask: Task<Void, Never>?
+    @ObservationIgnored private var provenanceCache = BoundedMemoryCache<String, [String]>(capacity: 50)
     @ObservationIgnored private var generation = UUID()
     @ObservationIgnored private var diffGeneration = UUID()
     @ObservationIgnored private var messageGeneration = UUID()
@@ -76,6 +89,8 @@ final class HistoryCommitDetailModel {
         self.commit = commit
         fullMessage = nil
         diff = nil
+        aiRuleNames = []
+        loadProvenance(debounce: debounce)
         if needsFullMessage { loadFullMessage(debounce: debounce) }
         if let commit, let snapshot = snapshotCache.value(for: commit.hash) {
             fileChanges = snapshot.fileChanges
@@ -112,6 +127,7 @@ final class HistoryCommitDetailModel {
         suspended = false
         startLoading(debounce: false)
         loadDiff()
+        loadProvenance()
         if needsFullMessage, fullMessage == nil { loadFullMessage() }
     }
 
@@ -130,7 +146,29 @@ final class HistoryCommitDetailModel {
         loadTask = nil
         diffTask = nil
         messageTask = nil
+        provenanceTask?.cancel()
+        provenanceTask = nil
         isLoadingFullMessage = false
+    }
+
+    private func loadProvenance(debounce: Bool = false) {
+        provenanceTask?.cancel()
+        provenanceTask = nil
+        guard !suspended, let hash = commit?.hash else { return }
+        if let cached = provenanceCache.value(for: hash) {
+            aiRuleNames = cached
+            return
+        }
+        let rules = provenanceRules
+        provenanceTask = Task { [self] in
+            if debounce { try? await Task.sleep(for: .milliseconds(120)) }
+            guard !Task.isCancelled else { return }
+            let found = await GitStatusService.shared.aiProvenance(for: [hash], ruleSet: rules, in: repositoryURL)
+            guard !Task.isCancelled, !suspended, commit?.hash == hash, provenanceRules == rules else { return }
+            let names = found[hash] ?? []
+            provenanceCache.insert(names, for: hash)
+            aiRuleNames = names
+        }
     }
 
     private func startLoading(debounce: Bool) {
