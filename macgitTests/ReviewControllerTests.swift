@@ -545,6 +545,7 @@ final class ReviewControllerTests: XCTestCase {
         controller.replacePlan(with: pending)
         XCTAssertEqual(controller.groups.map(\.message), ["From AI"])
         XCTAssertNil(controller.pendingSuggestions)
+        XCTAssertEqual(controller.aiPanel?.text, "Suggested 1 commit. Review the plan on the left.")
     }
 
     func testFailedRefreshIsReportedAndClearedByTheNextLoad() async throws {

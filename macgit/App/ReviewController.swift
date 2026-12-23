@@ -646,6 +646,7 @@ final class ReviewController: ObservableObject {
     func replacePlan(with suggestions: [ReviewGroupSuggestion]) {
         pendingSuggestions = nil
         applyGrouping(suggestions)
+        aiPanel?.text = "Suggested \(suggestions.count) commit\(suggestions.count == 1 ? "" : "s"). Review the plan on the left."
     }
 
     func dismissPendingSuggestions() { pendingSuggestions = nil }
@@ -771,8 +772,7 @@ final class ReviewController: ObservableObject {
                 self.aiPanel?.text = "You changed the plan while the AI was working, so it was kept."
                 return
             }
-            self.applyGrouping(suggestions)
-            self.aiPanel?.text = "Suggested \(suggestions.count) commit\(suggestions.count == 1 ? "" : "s"). Review the plan on the left."
+            self.replacePlan(with: suggestions)
         }
     }
 
