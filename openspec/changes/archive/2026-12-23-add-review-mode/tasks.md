@@ -20,4 +20,4 @@
 
 - [x] 3.1 Run `ReviewModelTests`, `ReviewIntegrationTests`, `ReviewControllerTests`, `FeatureAccessPolicyTests`
 - [x] 3.2 Review the windows and flows in the running app
-- [ ] 3.3 List review mode on the pricing page in `../landing-page` with the release
+- [x] 3.3 List review mode on the pricing page in `../landing-page` with the release
