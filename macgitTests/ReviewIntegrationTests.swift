@@ -461,6 +461,103 @@ final class ReviewIntegrationTests: XCTestCase {
         XCTAssertEqual(try read("plain.txt"), "one\ntwo\nthree\n")
     }
 
+    func testRedoOfARejectKeepsAFileEditedAfterTheUndo() async throws {
+        try initRepo()
+        try write("brand new\n", "new.txt")
+        let snapshot = try await load()
+        let entry = try await service.rejectReviewFile(
+            try XCTUnwrap(snapshot.file(at: "new.txt")), in: snapshot, repositoryURL: repo
+        )
+        try await undo(entry)
+        try write("brand new\nmore work\n", "new.txt")
+        do {
+            try await redo(entry)
+            XCTFail("redo should refuse")
+        } catch {}
+        XCTAssertEqual(try read("new.txt"), "brand new\nmore work\n")
+    }
+
+    func testRejectingADanglingSymbolicLinkCanBeUndone() async throws {
+        try initRepo()
+        let link = repo.appendingPathComponent("config")
+        try FileManager.default.createSymbolicLink(atPath: link.path, withDestinationPath: "../missing/config")
+        let snapshot = try await load()
+        let entry = try await service.rejectReviewFile(
+            try XCTUnwrap(snapshot.file(at: "config")), in: snapshot, repositoryURL: repo
+        )
+        XCTAssertThrowsError(try FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+        try await undo(entry)
+        XCTAssertEqual(try FileManager.default.destinationOfSymbolicLink(atPath: link.path), "../missing/config")
+        try await redo(entry)
+        XCTAssertThrowsError(try FileManager.default.destinationOfSymbolicLink(atPath: link.path))
+    }
+
+    func testAcceptRefusesAWholeFileThatChangedAfterTheReview() async throws {
+        try initRepo()
+        try write("brand new\n", "new.txt")
+        let snapshot = try await load()
+        let file = try XCTUnwrap(snapshot.file(at: "new.txt"))
+        try write("rewritten by an agent\n", "new.txt")
+        await assertThrowsReview(.changedSinceReview("new.txt")) {
+            _ = try await self.service.acceptReviewUnit(file.units[0], in: snapshot, repositoryURL: self.repo)
+        }
+        await assertThrowsReview(.changedSinceReview("new.txt")) {
+            _ = try await self.service.acceptReviewFile(file, in: snapshot, repositoryURL: self.repo)
+        }
+        XCTAssertEqual(try git(["diff", "--cached", "--name-only"]), "")
+    }
+
+    func testAcceptAFileRenamedWithGitAndThenEdited() async throws {
+        try initRepo()
+        let source = (1...30).map { "rename source line \($0)" }.joined(separator: "\n") + "\n"
+        try write(source, "old.txt")
+        try git(["add", "."])
+        try git(["commit", "-m", "add old"])
+        try git(["mv", "old.txt", "new.txt"])
+        try write(source + "edited\n", "new.txt")
+        let snapshot = try await load()
+        let file = try XCTUnwrap(snapshot.file(at: "new.txt"))
+        _ = try await service.acceptReviewFile(file, in: snapshot, repositoryURL: repo)
+        XCTAssertEqual(try git(["show", ":new.txt"]), source + "edited\n")
+        XCTAssertEqual(try git(["ls-files", "old.txt"]), "")
+        let after = try await load()
+        XCTAssertEqual(after.acceptedUnitIDs, Set(after.units.map(\.id)))
+    }
+
+    func testFilesCutByTheTotalLimitCanBeAcceptedAndUnaccepted() async throws {
+        try initRepo()
+        for index in 1...5 { try write("line a\nline b\nline c \(index)\n", "f\(index).txt") }
+        let limit = 7
+        func reload() async throws -> ReviewSnapshot {
+            try await service.loadReview(scope: .uncommitted, maxTotalChangedLines: limit, in: repo)
+        }
+        var snapshot = try await reload()
+        XCTAssertTrue(snapshot.isTruncated)
+        XCTAssertEqual(snapshot.files.map(\.path), (1...5).map { "f\($0).txt" })
+        XCTAssertEqual(snapshot.files.map(\.isTruncated), [false, false, true, true, true])
+        let last = try XCTUnwrap(snapshot.file(at: "f5.txt"))
+        _ = try await service.acceptReviewFile(last, in: snapshot, repositoryURL: repo)
+
+        snapshot = try await reload()
+        let accepted = try XCTUnwrap(snapshot.file(at: "f5.txt"))
+        XCTAssertFalse(accepted.isPartlyStaged)
+        XCTAssertTrue(snapshot.acceptedUnitIDs.contains(accepted.units[0].id))
+        _ = try await service.unacceptReviewFile(accepted, in: snapshot, repositoryURL: repo)
+        XCTAssertEqual(try git(["diff", "--cached", "--name-only"]), "")
+    }
+
+    func testLargeReviewsAreReadInBatches() {
+        func entry(_ path: String, from oldPath: String? = nil) -> ReviewRawEntry {
+            ReviewRawEntry(status: oldPath == nil ? "M" : "R", score: nil, oldMode: "100644", newMode: "100644",
+                           oldID: "a", newID: "b", path: path, oldPath: oldPath)
+        }
+        let entries = (0..<50).map { entry(String(repeating: "p", count: 84) + "\($0)") } + [entry("new", from: "old")]
+        let batches = GitStatusService.reviewBatches(entries, maxBytes: 1_100)
+        XCTAssertEqual(batches.flatMap { $0 }.map(\.path), entries.map(\.path))
+        XCTAssertGreaterThan(batches.count, 4)
+        XCTAssertTrue(batches.allSatisfy { batch in Set(batch.map { $0.oldPath != nil }).count == 1 })
+    }
+
     // MARK: - Split
 
     private func prepareRichSplit() throws {

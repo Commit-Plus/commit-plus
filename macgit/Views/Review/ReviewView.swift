@@ -65,6 +65,19 @@ struct ReviewView: View {
         } message: { _ in
             Text("You edited the plan. A new grouping replaces your commits and messages.")
         }
+        .confirmationDialog(
+            "Replace your commit plan with the AI's?",
+            isPresented: Binding(
+                get: { controller.pendingSuggestions != nil },
+                set: { if !$0 { controller.dismissPendingSuggestions() } }
+            ),
+            titleVisibility: .visible, presenting: controller.pendingSuggestions
+        ) { suggestions in
+            Button("Replace Plan", role: .destructive) { controller.replacePlan(with: suggestions) }
+            Button("Keep My Plan", role: .cancel) {}
+        } message: { _ in
+            Text("You changed the plan while the AI was working. Its suggestion replaces your commits and messages.")
+        }
         .task { await aiProviderController.refreshAvailability(selectedOnly: true) }
     }
 
@@ -174,7 +187,7 @@ struct ReviewView: View {
 
     @ViewBuilder
     private var content: some View {
-        if let error = controller.loadError, controller.snapshot == nil {
+        if let error = controller.loadError, controller.snapshot == nil || controller.files.isEmpty {
             EmptyStateView(icon: "exclamationmark.triangle", message: "Could not load the review", detail: error)
         } else if controller.snapshot == nil {
             ProgressView("Loading changes…").frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -203,6 +216,18 @@ struct ReviewView: View {
 
     @ViewBuilder
     private var notices: some View {
+        if let error = controller.loadError {
+            HStack(spacing: 8) {
+                Label("Could not refresh, so these changes may be out of date: \(error)", systemImage: "exclamationmark.triangle.fill")
+                    .foregroundStyle(.orange).lineLimit(1).truncationMode(.tail).help(error)
+                Spacer(minLength: 8)
+                Button("Try Again") { Task { await controller.reload() } }
+                    .buttonStyle(.link).pointingHandCursor()
+            }
+            .font(.caption)
+            .padding(.horizontal, 12).padding(.vertical, 4)
+            .background(Color.orange.opacity(0.1))
+        }
         if let snapshot = controller.snapshot {
             if !snapshot.skippedPaths.isEmpty {
                 noticeRow(

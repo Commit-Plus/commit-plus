@@ -62,7 +62,11 @@ extension GitStatusService {
 
     // MARK: - Loading
 
-    func loadReview(scope: ReviewScope, in repositoryURL: URL) async throws -> ReviewSnapshot {
+    func loadReview(
+        scope: ReviewScope,
+        maxTotalChangedLines: Int = ReviewLimits.maxTotalChangedLines,
+        in repositoryURL: URL
+    ) async throws -> ReviewSnapshot {
         try await RepositoryActionAudit.$isSuppressed.withValue(true) {
             let transient = try await captureTransientWorkingTreeSnapshot(in: repositoryURL)
             try Task.checkCancellation()
@@ -79,12 +83,15 @@ extension GitStatusService {
                 base = try await reviewBranchBase(name, headHash: transient.headHash, in: repositoryURL)
             }
             var (files, truncated) = try await reviewDiffFiles(
-                base: base, target: transient.commitHash, in: repositoryURL
+                base: base, target: transient.commitHash,
+                maxTotalChangedLines: maxTotalChangedLines, in: repositoryURL
             )
             try Task.checkCancellation()
             var accepted = Set<String>()
             if case .uncommitted = scope, !files.isEmpty {
-                accepted = try await markAcceptedReviewUnits(in: &files, base: base, repositoryURL: repositoryURL)
+                accepted = try await markAcceptedReviewUnits(
+                    in: &files, base: base, maxTotalChangedLines: maxTotalChangedLines, repositoryURL: repositoryURL
+                )
             }
             return ReviewSnapshot(
                 scope: scope,
@@ -131,7 +138,7 @@ extension GitStatusService {
     }
 
     private func reviewDiffArguments(
-        _ extra: [String], base: String, target: String?, excluding: [String] = []
+        _ extra: [String], base: String, target: String?, only paths: [String] = []
     ) -> [String] {
         var arguments = ["--no-optional-locks"] + ReviewDiffParser.configOverrides + ["diff"] + extra
             + ReviewDiffParser.diffOptions
@@ -141,13 +148,13 @@ extension GitStatusService {
             arguments += ["--cached", base]
         }
         arguments.append("--")
-        arguments += excluding.map { ":(exclude,literal)\($0)" }
+        arguments += paths
         return arguments
     }
 
     /// Diff of `base` against `target`, or against the index when `target` is nil.
     private func reviewDiffFiles(
-        base: String, target: String?, in repositoryURL: URL
+        base: String, target: String?, maxTotalChangedLines: Int, in repositoryURL: URL
     ) async throws -> (files: [ReviewFile], isTruncated: Bool) {
         let environment = Self.statusReadEnvironment
         let rawData = try await runGitRaw(
@@ -163,40 +170,94 @@ extension GitStatusService {
             in: repositoryURL, environment: environment
         ))
         var truncatedPaths = Set<String>()
-        var excluded: [String] = []
         var running = 0
         for entry in entries {
             let changed = numstat[entry.path] ?? 0
-            if changed > ReviewLimits.maxFileChangedLines || running + changed > ReviewLimits.maxTotalChangedLines {
+            if changed > ReviewLimits.maxFileChangedLines || running + changed > maxTotalChangedLines {
                 truncatedPaths.insert(entry.path)
-                excluded.append(entry.path)
-                if let oldPath = entry.oldPath { excluded.append(oldPath) }
             } else {
                 running += changed
             }
         }
         try Task.checkCancellation()
+        guard !truncatedPaths.isEmpty else {
+            let patch = try await reviewPatch(base: base, target: target, in: repositoryURL)
+            return (try ReviewDiffParser.files(entries: entries, patch: patch), false)
+        }
 
-        let patch: Data
+        // As a pathspec, a file replaced by a folder of the same name would also match the folder.
+        let folders = Set(entries.flatMap { entry in
+            entry.path.indices.filter { entry.path[$0] == "/" }.map { String(entry.path[..<$0]) }
+        })
+        for entry in entries where folders.contains(entry.path) { truncatedPaths.insert(entry.path) }
+
+        // Read the files within the limit by name, in batches: naming every file that is left out
+        // instead can exceed the system's limit for a command line.
+        let shown = entries.filter { !truncatedPaths.contains($0.path) }
+        var filesByPath: [String: ReviewFile] = [:]
+        for batch in Self.reviewBatches(shown) {
+            try Task.checkCancellation()
+            let patch = try await reviewPatch(
+                base: base, target: target, only: batch.flatMap { entry in [entry.oldPath, entry.path].compactMap { $0 } },
+                findsRenames: batch[0].oldPath != nil, in: repositoryURL
+            )
+            for file in try ReviewDiffParser.files(entries: batch, patch: patch) { filesByPath[file.path] = file }
+        }
+        for file in try ReviewDiffParser.files(
+            entries: entries.filter { truncatedPaths.contains($0.path) }, patch: Data(), truncatedPaths: truncatedPaths
+        ) { filesByPath[file.path] = file }
+        return (entries.compactMap { filesByPath[$0.path] }, true)
+    }
+
+    private func reviewPatch(
+        base: String, target: String?, only paths: [String] = [], findsRenames: Bool = true, in repositoryURL: URL
+    ) async throws -> Data {
+        var environment = Self.statusReadEnvironment
+        if !paths.isEmpty { environment["GIT_LITERAL_PATHSPECS"] = "1" }
+        var arguments = reviewDiffArguments(["-p"], base: base, target: target, only: paths)
+        if !findsRenames, let index = arguments.firstIndex(of: "--find-renames") { arguments[index] = "--no-renames" }
         do {
-            patch = try await runGitRaw(
-                arguments: reviewDiffArguments(["-p"], base: base, target: target, excluding: excluded),
-                in: repositoryURL, environment: environment,
+            return try await runGitRaw(
+                arguments: arguments, in: repositoryURL, environment: environment,
                 outputByteLimit: ReviewLimits.maxPatchBytes
             )
         } catch GitError.commandFailed(let message) where message.contains("exceeds the preview limit") {
             throw ReviewError.tooLarge
         }
-        let files = try ReviewDiffParser.files(entries: entries, patch: patch, truncatedPaths: truncatedPaths)
-        return (files, !truncatedPaths.isEmpty)
+    }
+
+    /// Splits entries so each batch fits on a command line. Renames are kept apart from the rest,
+    /// so Git cannot pair files here that it did not pair in the full diff.
+    nonisolated static func reviewBatches(
+        _ entries: [ReviewRawEntry], maxBytes: Int = 200_000
+    ) -> [[ReviewRawEntry]] {
+        var batches: [[ReviewRawEntry]] = []
+        for group in [entries.filter { $0.oldPath == nil }, entries.filter { $0.oldPath != nil }] {
+            var batch: [ReviewRawEntry] = []
+            var size = 0
+            for entry in group {
+                let bytes = entry.path.utf8.count + (entry.oldPath?.utf8.count ?? 0) + 16
+                if !batch.isEmpty, size + bytes > maxBytes {
+                    batches.append(batch)
+                    batch = []
+                    size = 0
+                }
+                batch.append(entry)
+                size += bytes
+            }
+            if !batch.isEmpty { batches.append(batch) }
+        }
+        return batches
     }
 
     /// Compares the index against the base to find units already staged, and flags files whose
     /// staged content is not a set of reviewed units.
     private func markAcceptedReviewUnits(
-        in files: inout [ReviewFile], base: String, repositoryURL: URL
+        in files: inout [ReviewFile], base: String, maxTotalChangedLines: Int, repositoryURL: URL
     ) async throws -> Set<String> {
-        let staged = try await reviewDiffFiles(base: base, target: nil, in: repositoryURL).files
+        let staged = try await reviewDiffFiles(
+            base: base, target: nil, maxTotalChangedLines: maxTotalChangedLines, in: repositoryURL
+        ).files
         guard !staged.isEmpty else { return [] }
         let stagedByPath = Dictionary(staged.map { ($0.path, $0) }, uniquingKeysWith: { first, _ in first })
         var accepted = Set<String>()
@@ -205,14 +266,10 @@ extension GitStatusService {
             let stagedMain = stagedByPath[file.path]
             let stagedOld = file.oldPath.flatMap { stagedByPath[$0] }
             guard stagedMain != nil || stagedOld != nil else { continue }
-            let reviewedIDs = Set(file.units.map(\.id))
-            if file.units.contains(where: \.isWholeFile) {
-                if let stagedMain, stagedOld == nil, stagedMain.oldPath == file.oldPath,
-                   stagedMain.units.count == 1, reviewedIDs.contains(stagedMain.units[0].id) {
-                    accepted.formUnion(reviewedIDs)
-                } else {
-                    files[index].isPartlyStaged = true
-                }
+            if let stagedMain, stagedOld == nil, Self.isSameChange(stagedMain, file) {
+                accepted.formUnion(file.units.map(\.id))
+            } else if file.units.contains(where: \.isWholeFile) {
+                files[index].isPartlyStaged = true
             } else if let stagedMain, stagedOld == nil, let matched = Self.matchStagedHunks(stagedMain, to: file) {
                 accepted.formUnion(matched)
             } else {
@@ -220,6 +277,14 @@ extension GitStatusService {
             }
         }
         return accepted
+    }
+
+    /// Compares contents, not unit ids: a file cut by the size limit in one diff may be complete in
+    /// the other, smaller one.
+    nonisolated static func isSameChange(_ lhs: ReviewFile, _ rhs: ReviewFile) -> Bool {
+        lhs.path == rhs.path && lhs.oldPath == rhs.oldPath
+            && lhs.oldID == rhs.oldID && lhs.newID == rhs.newID
+            && lhs.oldMode == rhs.oldMode && lhs.newMode == rhs.newMode
     }
 
     /// Reviewed unit ids for every staged hunk, matched by body and position in the base (both
@@ -257,6 +322,7 @@ extension GitStatusService {
                 patch: patch, cached: true, reverse: false
             )
         }
+        try await verifyReviewUnchanged(file, against: snapshot, repositoryURL: repositoryURL)
         try await stageReviewPaths(unit.paths, in: repositoryURL)
         return await Self.reviewStageEntry(repositoryURL: repositoryURL, paths: unit.paths, stage: true)
     }
@@ -291,6 +357,7 @@ extension GitStatusService {
         let pending = current.units.filter { !snapshot.acceptedUnitIDs.contains($0.id) }
         guard !pending.isEmpty || current.isPartlyStaged else { return nil }
         if current.isPartlyStaged || current.units.contains(where: \.isWholeFile) {
+            try await verifyReviewUnchanged(current, against: snapshot, repositoryURL: repositoryURL)
             try await stageReviewPaths(current.paths, in: repositoryURL)
             return await Self.reviewStageEntry(repositoryURL: repositoryURL, paths: current.paths, stage: true)
         }
@@ -417,7 +484,9 @@ extension GitStatusService {
         return await MainActor.run {
             GitUndoEntry(
                 repositoryURL: repositoryURL, label: label,
-                undoOperation: .restoreFileSnapshot(id: backup.id), redoOperation: redo
+                undoOperation: .restoreFileSnapshot(id: backup.id),
+                // Redo deletes files Git may not track, so it only runs on what was rejected.
+                redoOperation: .sequence([.requireFileSnapshotUnchanged(id: backup.id), redo])
             )
         }
     }
@@ -464,8 +533,11 @@ extension GitStatusService {
     }
 
     private func stageReviewPaths(_ paths: [String], in repositoryURL: URL) async throws {
+        // Not `git add`: it fails for a path that is in neither the index nor the working tree, such
+        // as the old name after `git mv`.
         _ = try await runGit(
-            arguments: ["add", "--"] + paths, in: repositoryURL, environment: Self.reviewEnvironment
+            arguments: ["update-index", "--add", "--remove", "--replace", "--"] + paths,
+            in: repositoryURL, environment: Self.reviewEnvironment
         )
     }
 

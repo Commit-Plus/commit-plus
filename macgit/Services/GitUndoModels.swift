@@ -78,6 +78,9 @@ indirect enum GitUndoOperation: Equatable {
     case stashPop(ref: String)
     case restoreFileSnapshot(id: UUID)
     case deleteFileSnapshot(id: UUID)
+    /// Refuses unless the snapshot's files are exactly as captured, before an operation that would
+    /// overwrite or delete them.
+    case requireFileSnapshotUnchanged(id: UUID)
     case discardFiles(paths: [String])
     case removeFiles(paths: [String])
     /// Deletes untracked files from the working tree; used to redo rejecting a new file.
@@ -115,7 +118,7 @@ indirect enum GitUndoOperation: Equatable {
 private extension GitUndoOperation {
     var fileSnapshotIDs: Set<UUID> {
         switch self {
-        case .restoreFileSnapshot(let id), .deleteFileSnapshot(let id):
+        case .restoreFileSnapshot(let id), .deleteFileSnapshot(let id), .requireFileSnapshotUnchanged(let id):
             [id]
         case .sequence(let operations):
             operations.reduce(into: Set<UUID>()) { $0.formUnion($1.fileSnapshotIDs) }

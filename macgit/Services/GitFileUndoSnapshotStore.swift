@@ -32,14 +32,14 @@ struct GitFileUndoSnapshotStore {
 
         let items = try paths.map { path in
             let source = repositoryURL.appendingPathComponent(path)
-            guard fileManager.fileExists(atPath: source.path) else {
+            guard itemExists(at: source) else {
                 return GitFileUndoSnapshotItem(path: path, existed: false, backupRelativePath: nil)
             }
 
             let backupRelativePath = "files/\(path)"
             let backupURL = directory.appendingPathComponent(backupRelativePath)
             try fileManager.createDirectory(at: backupURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            if fileManager.fileExists(atPath: backupURL.path) {
+            if itemExists(at: backupURL) {
                 try fileManager.removeItem(at: backupURL)
             }
             try fileManager.copyItem(at: source, to: backupURL)
@@ -66,14 +66,35 @@ struct GitFileUndoSnapshotStore {
             if item.existed, let backupRelativePath = item.backupRelativePath {
                 let backup = snapshotDirectory.appendingPathComponent(backupRelativePath)
                 try fileManager.createDirectory(at: destination.deletingLastPathComponent(), withIntermediateDirectories: true)
-                if fileManager.fileExists(atPath: destination.path) {
+                if itemExists(at: destination) {
                     try fileManager.removeItem(at: destination)
                 }
                 try fileManager.copyItem(at: backup, to: destination)
-            } else if fileManager.fileExists(atPath: destination.path) {
+            } else if itemExists(at: destination) {
                 try fileManager.removeItem(at: destination)
             }
         }
+    }
+
+    /// True when every path of the snapshot is exactly as it was captured.
+    func matchesWorkingTree(snapshotID: UUID, in repositoryURL: URL) throws -> Bool {
+        let data = try Data(contentsOf: manifestURL(snapshotID, in: repositoryURL))
+        let snapshot = try JSONDecoder().decode(GitFileUndoSnapshot.self, from: data)
+        let directory = try snapshotDirectory(snapshotID, in: repositoryURL)
+        return snapshot.items.allSatisfy { item in
+            let current = repositoryURL.appendingPathComponent(item.path)
+            guard item.existed, let backupRelativePath = item.backupRelativePath else {
+                return !itemExists(at: current)
+            }
+            return itemExists(at: current) && fileManager.contentsEqual(
+                atPath: directory.appendingPathComponent(backupRelativePath).path, andPath: current.path
+            )
+        }
+    }
+
+    /// Unlike `fileExists`, also true for a symbolic link whose target is missing.
+    private func itemExists(at url: URL) -> Bool {
+        (try? fileManager.attributesOfItem(atPath: url.path)) != nil
     }
 
     func delete(snapshotID: UUID, in repositoryURL: URL) throws {

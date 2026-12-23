@@ -294,15 +294,27 @@ nonisolated enum ReviewDiffParser {
         return ReviewFile(
             path: entry.path, oldPath: entry.oldPath, status: status(for: entry.status),
             oldMode: entry.oldMode, newMode: entry.newMode, units: [unit],
-            isPartlyStaged: false, isBinary: false, isTruncated: true
+            isPartlyStaged: false, isBinary: false, isTruncated: true, oldID: entry.oldID, newID: entry.newID
         )
     }
 
-    private static func nextID(path: String, kind: String, body: Data, occurrences: inout [String: Int]) -> String {
+    /// `total` is how many units of the file share this body. It is part of the id of repeated
+    /// bodies, so when one of them goes away the others do not inherit its marks and assignments.
+    private static func nextID(
+        path: String, kind: String, body: Data, total: Int = 1, occurrences: inout [String: Int]
+    ) -> String {
         let key = "\(path)\u{0}\(kind)\u{0}" + SHA256.hash(data: body).map { String(format: "%02x", $0) }.joined()
         let occurrence = occurrences[key, default: 0]
         occurrences[key] = occurrence + 1
-        return ReviewUnitIdentity.make(path: path, kind: kind, body: body, occurrence: occurrence)
+        return ReviewUnitIdentity.make(
+            path: path, kind: total > 1 ? "\(kind) of \(total)" : kind, body: body, occurrence: occurrence
+        )
+    }
+
+    private static func hunkBody(_ hunk: Hunk) -> Data {
+        var body = Data()
+        for line in hunk.lines.dropFirst() { body.append(line); body.append(0x0A) }
+        return body
     }
 
     private static func file(for entry: ReviewRawEntry, sections: [Section], occurrences: inout [String: Int]) -> ReviewFile {
@@ -325,20 +337,22 @@ nonisolated enum ReviewDiffParser {
         var units: [ReviewUnit] = []
         if hunkable {
             let fileHeader = sections[0].fileHeaderLines.map { String(decoding: $0, as: UTF8.self) + "\n" }.joined()
-            for hunk in sections[0].hunks {
+            let bodies = sections[0].hunks.map(hunkBody)
+            let totals = Dictionary(bodies.map { ($0, 1) }, uniquingKeysWith: +)
+            for (hunk, body) in zip(sections[0].hunks, bodies) {
                 let text = hunk.lines.map { String(decoding: $0, as: UTF8.self) + "\n" }.joined()
                 let patch = ReviewHunkPatch(
                     fileHeader: fileHeader, text: text,
                     oldStart: hunk.header.oldStart, oldCount: hunk.header.oldCount,
                     newStart: hunk.header.newStart, newCount: hunk.header.newCount
                 )
-                var body = Data()
-                for line in hunk.lines.dropFirst() { body.append(line); body.append(0x0A) }
                 let display = DiffParser.parse(withoutFinalNewline(text)).first
                     ?? DiffHunk(header: String(decoding: hunk.lines[0], as: UTF8.self), lines: [])
                 let counts = lineCounts(of: hunk.lines)
                 units.append(ReviewUnit(
-                    id: nextID(path: entry.path, kind: "hunk", body: body, occurrences: &occurrences),
+                    id: nextID(
+                        path: entry.path, kind: "hunk", body: body, total: totals[body] ?? 1, occurrences: &occurrences
+                    ),
                     path: entry.path, oldPath: nil,
                     content: .hunk(patch, display),
                     addedCount: counts.added, removedCount: counts.removed
@@ -378,7 +392,7 @@ nonisolated enum ReviewDiffParser {
         return ReviewFile(
             path: entry.path, oldPath: entry.oldPath, status: fileStatus,
             oldMode: entry.oldMode, newMode: entry.newMode, units: units,
-            isPartlyStaged: false, isBinary: isBinary, isTruncated: false
+            isPartlyStaged: false, isBinary: isBinary, isTruncated: false, oldID: entry.oldID, newID: entry.newID
         )
     }
 

@@ -524,6 +524,75 @@ final class ReviewControllerTests: XCTestCase {
         XCTAssertFalse(controller.planIsEdited)
     }
 
+    func testSuggestionsDoNotReplaceAPlanChangedWhileWaiting() async throws {
+        try threeHunkChange()
+        let stub = ReviewStubProvider(
+            answer: #"{"groups":[{"title":"From AI","units":[1,2,3]}]}"#, delay: .milliseconds(300)
+        )
+        let (ai, _) = await makeAI(provider: stub)
+        let controller = await makeController(ai: ai)
+        await controller.reload()
+        controller.startPlanIfNeeded()
+        controller.startAI { await $0.suggestGroups() }
+        try await Task.sleep(for: .milliseconds(50))
+        let mine = controller.addGroup(message: "Written while waiting")
+        await controller.waitForAI()
+        XCTAssertEqual(controller.groups.map(\.id), [mine])
+        let pending = try XCTUnwrap(controller.pendingSuggestions)
+
+        controller.dismissPendingSuggestions()
+        XCTAssertEqual(controller.groups.map(\.message), ["Written while waiting"])
+        controller.replacePlan(with: pending)
+        XCTAssertEqual(controller.groups.map(\.message), ["From AI"])
+        XCTAssertNil(controller.pendingSuggestions)
+    }
+
+    func testFailedRefreshIsReportedAndClearedByTheNextLoad() async throws {
+        try threeHunkChange()
+        let controller = await makeController()
+        await controller.reload()
+        XCTAssertNil(controller.loadError)
+        // A review cannot be read while the index has conflicts.
+        try git(["checkout", "-b", "other"])
+        try git(["commit", "-am", "other"])
+        try git(["checkout", "main"])
+        try write(lines(40, replacing: [3: "main 3"]), "multi.txt")
+        try git(["commit", "-am", "main"])
+        _ = try? git(["merge", "other"])
+        await controller.reload()
+        XCTAssertNotNil(controller.loadError)
+        XCTAssertNotNil(controller.snapshot)
+        try git(["merge", "--abort"])
+        try write(lines(40, replacing: [3: "again"]), "multi.txt")
+        await controller.reload()
+        XCTAssertNil(controller.loadError)
+    }
+
+    func testRejectingOneOfTwoIdenticalHunksDoesNotMarkTheOther() async throws {
+        func text(_ marker: String) -> String {
+            let block = ["same a", "same b", "same c", marker, "same d", "same e", "same f"]
+            return (block + (1...12).map { "middle \($0)" } + block).joined(separator: "\n") + "\n"
+        }
+        try write(text("old"), "twins.txt")
+        try git(["add", "."])
+        try git(["commit", "-m", "twins"])
+        try write(text("new"), "twins.txt")
+        let controller = await makeController()
+        await controller.reload()
+        let ids = hunkIDs(controller, "twins.txt")
+        XCTAssertEqual(Set(ids).count, 2)
+        await controller.setReviewed([ids[0]], reviewed: true)
+        controller.startPlanIfNeeded()
+        let group = controller.addGroup(message: "first")
+        controller.move(units: [ids[0]], to: group)
+
+        await controller.reject(unit: ids[0])
+        let left = hunkIDs(controller, "twins.txt")
+        XCTAssertEqual(left.count, 1)
+        XCTAssertFalse(controller.reviewedIDs.contains(left[0]))
+        XCTAssertEqual(controller.unassignedUnitIDs, left)
+    }
+
     func testUnreadableGroupSuggestionsLeaveThePlanAlone() async throws {
         try threeHunkChange()
         let stub = ReviewStubProvider(answer: "I could not do that")

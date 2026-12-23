@@ -48,6 +48,22 @@ final class GitFileUndoSnapshotStoreTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: repoURL.appendingPathComponent("Missing.txt").path))
     }
 
+    func testMatchesWorkingTreeSeesEditsAndNewFiles() throws {
+        let repoURL = try makeRepoDirectory()
+        let fileURL = repoURL.appendingPathComponent("Notes.txt")
+        try "before\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        let store = GitFileUndoSnapshotStore()
+        let snapshot = try store.capture(paths: ["Notes.txt", "Missing.txt"], in: repoURL)
+        XCTAssertTrue(try store.matchesWorkingTree(snapshotID: snapshot.id, in: repoURL))
+
+        try "after\n".write(to: fileURL, atomically: true, encoding: .utf8)
+        XCTAssertFalse(try store.matchesWorkingTree(snapshotID: snapshot.id, in: repoURL))
+        try store.restore(snapshotID: snapshot.id, in: repoURL)
+        XCTAssertTrue(try store.matchesWorkingTree(snapshotID: snapshot.id, in: repoURL))
+        try "x".write(to: repoURL.appendingPathComponent("Missing.txt"), atomically: true, encoding: .utf8)
+        XCTAssertFalse(try store.matchesWorkingTree(snapshotID: snapshot.id, in: repoURL))
+    }
+
     func testCaptureRestoreAndDeleteInLinkedWorktree() throws {
         let repositoryURL = try makeGitRepository()
         let worktreeURL = repositoryURL.deletingLastPathComponent()

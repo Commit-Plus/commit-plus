@@ -298,6 +298,12 @@ struct GitUndoExecutor {
             _ = try await runner.runGit(arguments: ["stash", "pop", ref], in: repositoryURL)
         case .restoreFileSnapshot(let id):
             try snapshotStore.restore(snapshotID: id, in: repositoryURL)
+        case .requireFileSnapshotUnchanged(let id):
+            guard try snapshotStore.matchesWorkingTree(snapshotID: id, in: repositoryURL) else {
+                throw GitError.commandFailed(
+                    "The files changed after this action was undone, so it cannot be redone. Your changes were kept."
+                )
+            }
         case .deleteFileSnapshot(let id):
             try snapshotStore.delete(snapshotID: id, in: repositoryURL)
         case .discardFiles(let paths):

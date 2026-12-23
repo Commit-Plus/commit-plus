@@ -103,6 +103,8 @@ final class ReviewController: ObservableObject {
 
     @Published private(set) var groups: [SplitGroupDraft] = []
     @Published private(set) var planIsEdited = false
+    /// AI groups that arrived after the plan was changed, waiting for the user's decision.
+    @Published private(set) var pendingSuggestions: [ReviewGroupSuggestion]?
     @Published var skipHooks = false
     @Published var selectedGroupID: UUID?
 
@@ -291,11 +293,13 @@ final class ReviewController: ObservableObject {
         closeAI()
         scope = newScope
         snapshot = nil
+        loadError = nil
         findings = []
         reviewedIDs = []
         selectedFilePath = nil
         selectedUnitID = nil
         groups = []
+        pendingSuggestions = nil
         planIsEdited = false
         planWasStarted = false
         if newScope.isReadOnly { mode = .review }
@@ -639,6 +643,13 @@ final class ReviewController: ObservableObject {
         planIsEdited = false
     }
 
+    func replacePlan(with suggestions: [ReviewGroupSuggestion]) {
+        pendingSuggestions = nil
+        applyGrouping(suggestions)
+    }
+
+    func dismissPendingSuggestions() { pendingSuggestions = nil }
+
     func groupByKind() {
         applyGrouping(ReviewGrouping.groups(for: files))
     }
@@ -743,6 +754,8 @@ final class ReviewController: ObservableObject {
 
     func suggestGroups() async {
         guard let snapshot, !isAIRunning else { return }
+        pendingSuggestions = nil
+        let planAtStart = groups
         await ask(
             title: "Suggested Commits", units: snapshot.units, question: { _ in ReviewAIPrompts.groups },
             toolName: ReviewAIContextBuilder.groupToolName, streams: false
@@ -751,6 +764,11 @@ final class ReviewController: ObservableObject {
             guard let suggestions = ReviewGroupResponseDecoder.suggestions(from: text, context: context), !suggestions.isEmpty else {
                 self.aiPanel = AIPanel(title: "Suggested Commits", text: "", isRunning: false, notice: nil,
                                        error: "The AI answer could not be read as a list of commits. Try again.")
+                return
+            }
+            guard self.groups == planAtStart else {
+                self.pendingSuggestions = suggestions
+                self.aiPanel?.text = "You changed the plan while the AI was working, so it was kept."
                 return
             }
             self.applyGrouping(suggestions)

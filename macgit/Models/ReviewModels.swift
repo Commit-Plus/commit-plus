@@ -137,6 +137,9 @@ nonisolated struct ReviewFile: Identifiable, Sendable {
     var isPartlyStaged: Bool
     let isBinary: Bool
     let isTruncated: Bool
+    /// Blob ids of both sides, to compare the file with another diff of the same base.
+    let oldID: String
+    let newID: String
 
     var addedCount: Int { units.reduce(0) { $0 + $1.addedCount } }
     var removedCount: Int { units.reduce(0) { $0 + $1.removedCount } }
@@ -240,7 +243,7 @@ nonisolated enum ReviewError: LocalizedError, Equatable {
         case .partlyStaged(let path):
             "\(path) is partly staged in a way the review cannot split. Accept or unaccept the whole file instead."
         case .changedSinceReview(let path):
-            "\(path) changed after it was reviewed. Nothing was discarded; review it again."
+            "\(path) changed after the review was loaded, so nothing was done. Review it again."
         case .stagedChanged(let path):
             "The staged changes of \(path) changed since the review was loaded. Reload the review."
         case .submoduleReject(let path):
