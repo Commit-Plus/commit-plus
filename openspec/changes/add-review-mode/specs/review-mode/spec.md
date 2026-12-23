@@ -42,7 +42,7 @@ The system SHALL mark files and hunks that match an enabled risk rule, with the 
 
 ### Requirement: Accept and reject changes
 
-The system SHALL let the user accept a hunk or file by staging it and reject it by discarding it from the working tree. Both SHALL be undoable. The system SHALL refuse to discard a file that changed since it was reviewed.
+The system SHALL let the user accept a hunk or file by staging it and reject it by discarding it from the working tree. Both SHALL be undoable. The system SHALL refuse to accept or reject content that changed after the review was loaded, and to redo a reject when the file changed after the undo.
 
 #### Scenario: Accept a hunk
 - **WHEN** the user accepts one of several hunks in a file
@@ -55,6 +55,14 @@ The system SHALL let the user accept a hunk or file by staging it and reject it 
 #### Scenario: File changed meanwhile
 - **WHEN** an agent edits a new file after it was loaded in the review and the user rejects it
 - **THEN** nothing is discarded and the user is told to review it again
+
+#### Scenario: Repeated code
+- **WHEN** the user accepts a hunk in one of several identical functions while earlier hunks are not accepted
+- **THEN** only that function changes in the index
+
+#### Scenario: Redo after more work
+- **WHEN** the user rejects a new file, undoes it, edits the file and chooses Redo
+- **THEN** the redo is refused and the edited file is kept
 
 ### Requirement: Track review progress
 
@@ -87,6 +95,10 @@ The system SHALL offer to explain a hunk or file, summarize the change with poin
 #### Scenario: Suggest groups
 - **WHEN** the user asks for suggested groups
 - **THEN** each hunk is in at most one group and the user can change the groups before committing
+
+#### Scenario: Plan edited while waiting
+- **WHEN** the user changes the commit plan while suggestions are being generated
+- **THEN** the plan is kept and the user is asked before it is replaced
 
 #### Scenario: Possible secret
 - **WHEN** a hunk matches a built-in secret pattern
