@@ -167,7 +167,7 @@ final class ReviewController: ObservableObject {
             })
         }
         observers.append(center.addObserver(forName: .reviewRiskRulesDidChange, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { Task { await self?.reevaluateRisks() } }
+            MainActor.assumeIsolated { self?.riskRulesDidChange() }
         })
         if startsWatcher {
             let watcher = WorkingTreeChangeWatcher { [weak self] batch in
@@ -191,6 +191,10 @@ final class ReviewController: ObservableObject {
         aiTask?.cancel()
         aiTask = nil
         generation += 1
+    }
+
+    private func riskRulesDidChange() {
+        Task { await reevaluateRisks() }
     }
 
     private func repositoryNotification(for url: URL?) {
@@ -845,6 +849,10 @@ final class ReviewController: ObservableObject {
         return "\(base):\(transient.worktreeTreeHash)"
     }
 
+    private func appendAIText(_ delta: String) {
+        aiPanel?.text += delta
+    }
+
     private func ask(
         title: String,
         units: [ReviewUnit],
@@ -875,15 +883,17 @@ final class ReviewController: ObservableObject {
         let url = repositoryURL
         let base = snapshot.baseCommit
         do {
+            var onTextDelta: (@Sendable (String) async -> Void)?
+            if streams {
+                onTextDelta = { [weak self] delta in await self?.appendAIText(delta) }
+            }
             let answer = try await aiProviderController.answerRepositoryAnalysisQuestion(
                 repositoryURL: url,
                 branchName: snapshot.branchName,
                 question: prompt,
                 result: result,
                 currentFingerprint: { try await Self.currentFingerprint(service, url, base) },
-                onTextDelta: streams ? { [weak self] delta in
-                    await MainActor.run { self?.aiPanel?.text += delta }
-                } : nil
+                onTextDelta: onTextDelta
             )
             aiPanel?.text = answer.text
             aiPanel?.isRunning = false
