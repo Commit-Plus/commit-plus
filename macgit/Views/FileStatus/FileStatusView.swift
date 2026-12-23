@@ -48,6 +48,7 @@ struct FileStatusView: View {
     var onAuthorizeCommit: () async -> Bool = { true }
     var onRequestPushAfterCommit: (String, String) async throws -> Void
     var onRunRepositoryOperation: RepositoryOperationRunner
+    var onRequestReviewChanges: () -> Void = {}
     var onCustomActionSelectionChanged: ([String]) -> Void = { _ in }
     var onRunCustomAction: (UUID, [String]) -> Void = { _, _ in }
     var onOpenFileInEditor: (String, SearchFileLineTarget?) -> Void = { _, _ in }
@@ -460,6 +461,16 @@ struct FileStatusView: View {
                         .buttonStyle(GlassButtonStyle(tint: .accentColor, fontSize: 10))
                         .pointingHandCursor()
                     }
+                    Button(action: onRequestReviewChanges) {
+                        Image(systemName: "checklist")
+                            .font(.system(size: 11, weight: .medium))
+                            .frame(width: 14, height: 14)
+                    }
+                    .buttonStyle(GlassButtonStyle(tint: .secondary, fontSize: 10))
+                    .pointingHandCursor()
+                    .disabled(!hasChanges)
+                    .help("Review Changes")
+                    .accessibilityLabel("Review Changes")
             } plainContent: {
                 nativeFileList(files: changedFiles, isStaged: false, selection: selection)
             } treeContent: { rows, toggleFolder in

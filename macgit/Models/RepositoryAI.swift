@@ -66,6 +66,12 @@ nonisolated struct RepositoryAIRequest: Sendable {
         self.sessionID = sessionID
     }
 
+    /// Review mode's group suggestions: the question asks for a JSON object and the answer text
+    /// is returned untouched (no citation schema).
+    static let groupSuggestionToolName = "suggest_change_groups"
+
+    var returnsPlainJSON: Bool { toolResult.toolName == Self.groupSuggestionToolName }
+
     /// Only file contexts expose opaque evidence IDs that can be cited and
     /// subsequently validated. Other Repository AI contexts accept normal
     /// Markdown responses, even if a provider chooses JSON-like prose.

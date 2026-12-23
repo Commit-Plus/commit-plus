@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
+import AppKit
+import Combine
 import SwiftUI
 import FirebaseCore
 
@@ -42,6 +44,28 @@ extension MainWindowView {
             syncState: syncState,
             undoManager: undoManager
         )
+    }
+
+    /// For commits made in another window, such as Review Changes: the warning sheet belongs to the
+    /// repository window, so that window comes forward only when there is something to ask.
+    func authorizeProtectedBranchCommit(in url: URL, presentingIn window: NSWindow?) async -> Bool {
+        let origin = NSApp.keyWindow
+        var asked = false
+        let observation = protectedBranchCommitController.$warning.sink { warning in
+            guard warning != nil else { return }
+            asked = true
+            window?.makeKeyAndOrderFront(nil)
+        }
+        defer { observation.cancel() }
+        let allowed = await protectedBranchCommitController.authorize(
+            repositoryURL: url,
+            settings: repoSettingsStore.settings(for: url.path, currentBranch: nil, remotes: []),
+            credentials: providerCredentialResolver,
+            syncState: syncState,
+            undoManager: undoManager
+        )
+        if asked { origin?.makeKeyAndOrderFront(nil) }
+        return allowed
     }
 
     var protectedBranchWarningOutsideCommit: Binding<ProtectedBranchCommitController.Warning?> {

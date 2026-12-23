@@ -21,6 +21,7 @@ struct CheckpointWindowCommandsModifier<SheetContent: View>: ViewModifier {
     let isBlocked: Bool
     @Binding var showingCreateSheet: Bool
     let onShowCheckpoints: () -> Void
+    var onShowReview: () -> Void = {}
     @ViewBuilder let sheetContent: () -> SheetContent
 
     func body(content: Content) -> some View {
@@ -33,6 +34,10 @@ struct CheckpointWindowCommandsModifier<SheetContent: View>: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: .showWorkingTreeCheckpoints)) { notification in
                 guard windowContext.owns(notification) else { return }
                 onShowCheckpoints()
+            }
+            .onReceive(NotificationCenter.default.publisher(for: .showReviewChanges)) { notification in
+                guard windowContext.owns(notification) else { return }
+                onShowReview()
             }
     }
 }

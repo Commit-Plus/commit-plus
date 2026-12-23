@@ -528,6 +528,11 @@ struct macgitApp: App {
                 }
                 .disabled(!hasOpenRepository)
 
+                Button("Review Changes…") {
+                    WindowScopedNotification.post(name: .showReviewChanges)
+                }
+                .disabled(!hasOpenRepository)
+
                 Divider()
 
                 Button("New Branch...") {

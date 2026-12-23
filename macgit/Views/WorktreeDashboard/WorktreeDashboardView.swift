@@ -7,6 +7,8 @@ struct WorktreeDashboardView: View {
     @ObservedObject var undoManager: GitUndoManager
     var performGitUndo: (GitUndoMenuAction, @escaping (String, Bool) -> Void) -> Void = { _, _ in }
     var openWorktreeWindow: (URL) -> Void = { _ in }
+    /// Opens Review Changes for a worktree, against its base branch when it has one.
+    var openReview: (URL, String?) -> Void = { _, _ in }
 
     @State private var pendingLand: PendingLand?
     @State private var squashRow: WorktreeDashboardRow?
@@ -168,6 +170,9 @@ struct WorktreeDashboardView: View {
                 landMenu(row)
                 Button { previewRow = row } label: { Label("Preview Conflicts", systemImage: "exclamationmark.triangle") }
                     .disabled(row.stats == nil)
+                Button { openReview(row.path, row.base.branch) } label: { Label("Review…", systemImage: "checklist") }
+                    .disabled(row.stats == nil)
+                    .help("Review this worktree's changes")
                 Spacer()
                 moreMenu(row)
             }
@@ -205,6 +210,8 @@ struct WorktreeDashboardView: View {
     private func moreMenu(_ row: WorktreeDashboardRow) -> some View {
         Menu {
             rowMenu(row)
+            Button("Review…") { openReview(row.path, row.base.branch) }
+                .disabled(row.stats == nil)
             if row.canDiscard {
                 Divider()
                 Button("Discard Worktree…", role: .destructive) {

@@ -80,6 +80,8 @@ indirect enum GitUndoOperation: Equatable {
     case deleteFileSnapshot(id: UUID)
     case discardFiles(paths: [String])
     case removeFiles(paths: [String])
+    /// Deletes untracked files from the working tree; used to redo rejecting a new file.
+    case removeUntrackedFiles(paths: [String])
     case removeGitFlowWorktree(path: URL, branch: String, expectedTip: String)
     case recreateGitFlowWorktree(path: URL, branch: String, baseTip: String, label: String?)
     case restoreCheckpoint(

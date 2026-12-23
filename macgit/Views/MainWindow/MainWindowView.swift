@@ -740,6 +740,7 @@ struct MainWindowView: View {
                 isBlocked: operationProgress.activeOperation != nil,
                 showingCreateSheet: $showingCreateCheckpointSheet,
                 onShowCheckpoints: openCheckpointsWindow,
+                onShowReview: { openReviewChanges() },
                 sheetContent: { createCheckpointSheet }
             ))
     }
@@ -1088,9 +1089,58 @@ struct MainWindowView: View {
                 },
                 undoManager: manager,
                 performGitUndo: { handleGitUndoMenuAction($0, report: $1) },
-                openWorktreeWindow: { openWorktreeInNewWindow(at: $0) }
+                openWorktreeWindow: { openWorktreeInNewWindow(at: $0) },
+                openReview: { path, base in openReviewChanges(at: path, baseBranch: base) }
             )
         }
+    }
+
+    /// Opens Review Changes (Pro) for a worktree. Free accounts see the upgrade prompt instead.
+    /// With a base branch the window can switch to a branch-versus-base review; the dashboard
+    /// opens that scope directly.
+    func openReviewChanges(at path: URL? = nil, baseBranch: String? = nil) {
+        let accessDecision = featureAccessController.decision(
+            for: .reviewMode,
+            entitlement: accountController.featureEntitlement
+        )
+        guard accessDecision.isAllowed else {
+            presentFeatureAccessAccountAction(for: .reviewMode)
+            return
+        }
+        let url = path ?? repositoryURL
+        let opener = windowContext.window
+        let manager = undoManager
+        let controller = aiProviderController
+        ReviewWindowController.show(
+            repositoryURL: url,
+            scope: baseBranch.map { .branch(base: $0) } ?? .uncommitted,
+            openerWindow: opener,
+            makeController: {
+                ReviewController(
+                    repositoryURL: url,
+                    scope: baseBranch.map { .branch(base: $0) } ?? .uncommitted,
+                    baseBranch: baseBranch,
+                    undoManager: manager,
+                    aiProviderController: controller,
+                    isPlanAllowed: {
+                        featureAccessController.decision(
+                            for: .reviewMode,
+                            entitlement: accountController.featureEntitlement
+                        ).isAllowed
+                    },
+                    authorizeCommit: {
+                        await authorizeProtectedBranchCommit(in: url, presentingIn: opener)
+                    },
+                    onRequireUpgrade: {
+                        opener?.makeKeyAndOrderFront(nil)
+                        presentFeatureAccessAccountAction(for: .reviewMode)
+                    }
+                )
+            },
+            undoManager: manager,
+            aiProviderController: controller,
+            performGitUndo: { handleGitUndoMenuAction($0, report: $1) }
+        )
     }
 
     private func presentPromotionIfAvailable() async {
@@ -1834,6 +1884,7 @@ struct MainWindowView: View {
             onAuthorizeCommit: authorizeProtectedBranchCommit,
             onRequestPushAfterCommit: pushAfterCommit,
             onRunRepositoryOperation: runRepositoryOperation,
+            onRequestReviewChanges: { openReviewChanges() },
             onCustomActionSelectionChanged: { customActionFilePaths = $0 },
             onRunCustomAction: { id, paths in
                 runCustomAction(
@@ -2015,7 +2066,7 @@ struct MainWindowView: View {
             }
         case .privateRepositories, .gitLFS, .aiCommitMessage, .repositoryChat, .repositoryAIActions,
              .aiConflictResolution, .aiBringYourOwnKey, .multipleProviderAccounts, .branchMergeDetection,
-             .jiraIssues, .checkpoints, .extendedCheckpointRetention, .worktreeDashboard:
+             .jiraIssues, .checkpoints, .extendedCheckpointRetention, .worktreeDashboard, .reviewMode:
             break
         }
     }

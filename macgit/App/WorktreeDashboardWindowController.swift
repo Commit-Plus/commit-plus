@@ -28,7 +28,8 @@ final class WorktreeDashboardWindowController: NSWindowController, NSWindowDeleg
         makeController: () -> WorktreeDashboardController,
         undoManager: GitUndoManager,
         performGitUndo: @escaping (GitUndoMenuAction, @escaping (String, Bool) -> Void) -> Void,
-        openWorktreeWindow: @escaping (URL) -> Void
+        openWorktreeWindow: @escaping (URL) -> Void,
+        openReview: @escaping (URL, String?) -> Void = { _, _ in }
     ) {
         let key = WorktreeLabelStore.key(for: commonDirectory)
         if let existing = registry[key], let window = existing.window {
@@ -45,7 +46,8 @@ final class WorktreeDashboardWindowController: NSWindowController, NSWindowDeleg
             openerWindow: openerWindow,
             undoManager: undoManager,
             performGitUndo: performGitUndo,
-            openWorktreeWindow: openWorktreeWindow
+            openWorktreeWindow: openWorktreeWindow,
+            openReview: openReview
         )
     }
 
@@ -54,7 +56,8 @@ final class WorktreeDashboardWindowController: NSWindowController, NSWindowDeleg
         openerWindow: NSWindow?,
         undoManager: GitUndoManager,
         performGitUndo: @escaping (GitUndoMenuAction, @escaping (String, Bool) -> Void) -> Void,
-        openWorktreeWindow: @escaping (URL) -> Void
+        openWorktreeWindow: @escaping (URL) -> Void,
+        openReview: @escaping (URL, String?) -> Void
     ) {
         self.controller = controller
         self.openerWindow = openerWindow
@@ -81,7 +84,8 @@ final class WorktreeDashboardWindowController: NSWindowController, NSWindowDeleg
                 controller: controller,
                 undoManager: undoManager,
                 performGitUndo: performGitUndo,
-                openWorktreeWindow: openWorktreeWindow
+                openWorktreeWindow: openWorktreeWindow,
+                openReview: openReview
             )
             .frame(width: geometry.size.width, height: geometry.size.height)
         })

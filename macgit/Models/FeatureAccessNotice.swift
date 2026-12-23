@@ -113,6 +113,8 @@ extension PlanFeature {
             "3-day checkpoint history"
         case .worktreeDashboard:
             "Worktree Dashboard"
+        case .reviewMode:
+            "Review Changes"
         }
     }
 }

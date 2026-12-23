@@ -2,6 +2,11 @@
 import AppKit
 import SwiftUI
 
+struct DiffTableFocus: Equatable {
+    let token: Int
+    let hunkID: UUID
+}
+
 /// The outer document owns only Y. Each visible hunk owns a real horizontal
 /// NSScrollView; neither scrolling axis round-trips through SwiftUI state.
 struct DiffNativeTable<Content: View>: NSViewRepresentable {
@@ -13,6 +18,8 @@ struct DiffNativeTable<Content: View>: NSViewRepresentable {
     let selectedLineIDs: Set<UUID>
     let onLineTap: (DiffHunk, Int, NSEvent.ModifierFlags) -> Void
     let lineMenu: (DiffHunk, Int) -> NSMenu
+    /// Scrolls to a hunk once per `token`; later updates with the same token keep the scroll position.
+    var focus: DiffTableFocus? = nil
     @ViewBuilder let content: (DiffHunk) -> Content
     @Environment(\.colorScheme) private var colorScheme
 
@@ -61,6 +68,7 @@ struct DiffNativeTable<Content: View>: NSViewRepresentable {
         private var observers: [NSObjectProtocol] = []
         private var updating = false
         private var needsRelayout = false
+        private var focusedToken: Int?
 
         /// Keep one viewport of fully configured content on either side of the
         /// clip. This moves hosting-view reuse away from the hunk boundary the
@@ -109,6 +117,13 @@ struct DiffNativeTable<Content: View>: NSViewRepresentable {
                 measureWidths(model)
             }
             layout(scroll, refresh: true)
+            if let focus = model.focus, focus.token != focusedToken {
+                focusedToken = focus.token
+                if let index = hunkIDs.firstIndex(of: focus.hunkID), index < geometry.starts.count {
+                    scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, geometry.starts[index] - 4)))
+                    scroll.reflectScrolledClipView(scroll.contentView)
+                }
+            }
         }
 
         private func measureWidths(_ model: DiffNativeTable) {

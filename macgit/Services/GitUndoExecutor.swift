@@ -308,6 +308,8 @@ struct GitUndoExecutor {
             for path in paths {
                 _ = try await runner.runGit(arguments: ["rm", "-f", "--", path], in: repositoryURL)
             }
+        case .removeUntrackedFiles(let paths):
+            try removeUntrackedFiles(paths, in: repositoryURL)
         case .removeGitFlowWorktree(let path, let branch, let expectedTip):
             try await removeGitFlowWorktree(
                 path: path,
@@ -351,6 +353,22 @@ struct GitUndoExecutor {
                 ref: ref,
                 repositoryURL: repositoryURL
             )
+        }
+    }
+
+    private func removeUntrackedFiles(_ paths: [String], in repositoryURL: URL) throws {
+        GitStatusService.shared.beginDirectWorkingTreeMutation(in: repositoryURL)
+        defer { GitStatusService.shared.endDirectWorkingTreeMutation(in: repositoryURL) }
+        for path in paths {
+            let components = path.split(separator: "/")
+            guard !path.hasPrefix("/"), !components.contains(".."), components.first != ".git" else {
+                throw GitError.commandFailed("Refusing to remove an unsafe path: \(path)")
+            }
+            let url = repositoryURL.appendingPathComponent(path)
+            var status = stat()
+            if lstat(url.path, &status) == 0 {
+                try FileManager.default.removeItem(at: url)
+            }
         }
     }
 

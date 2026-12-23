@@ -21,7 +21,9 @@ import Foundation
 enum RepositoryAIPrompt {
     static func instructions(for request: RepositoryAIRequest) -> String {
         let responseFormat: String
-        if request.requiresStructuredResponse {
+        if request.returnsPlainJSON {
+            responseFormat = "Return JSON only, exactly in the format the user question asks for. Do not use Markdown, a code fence, or any prose outside the JSON."
+        } else if request.requiresStructuredResponse {
             responseFormat = """
                 Return JSON only (no code fence or prose outside it): an object with a required `text` string and optional `citations` array. Include citations only when the context includes an Evidence ID. Each citation must include its opaque `evidenceID`, a concise label, and either `textRange: { "startLine": 1, "endLine": 1 }` or `diffRange`.
                 """

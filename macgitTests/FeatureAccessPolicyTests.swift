@@ -237,6 +237,15 @@ final class FeatureAccessPolicyTests: XCTestCase {
         XCTAssertEqual(resolver.decision(for: .worktreeDashboard, entitlement: .lifetimeLicense), .allowed)
     }
 
+    func testReviewModeIsProOnly() {
+        let resolver = FeatureAccessResolver(policy: .bundled)
+        XCTAssertEqual(resolver.decision(for: .reviewMode, entitlement: .free), .denied(.requiresPro))
+        XCTAssertEqual(resolver.decision(for: .reviewMode, entitlement: inactivePro), .denied(.requiresPro))
+        XCTAssertEqual(resolver.decision(for: .reviewMode, entitlement: activePro), .allowed)
+        XCTAssertEqual(resolver.decision(for: .reviewMode, entitlement: .lifetimeLicense), .allowed)
+        XCTAssertEqual(FeatureAccessPolicy.bundled.plans(for: .reviewMode), FeaturePlans(free: .no, pro: .yes))
+    }
+
     func testHostedIssuesFollowsPullRequestRepositoryScope() {
         let resolver = FeatureAccessResolver(policy: .bundled)
         XCTAssertEqual(resolver.decision(for: .hostedIssues, entitlement: .free, repositoryVisibility: .public), .allowed)
