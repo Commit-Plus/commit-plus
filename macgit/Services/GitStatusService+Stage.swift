@@ -82,7 +82,7 @@ extension GitStatusService {
         guard file.status != .untracked else {
             throw GitError.commandFailed("Cannot discard hunk for untracked file")
         }
-        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file.path)
+        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file.path, reverse: true)
         try await applyPatch(patch, in: repositoryURL, reverse: true)
     }
 
@@ -98,17 +98,17 @@ extension GitStatusService {
         guard file.status != .untracked else {
             throw GitError.commandFailed("Cannot discard lines for untracked file")
         }
-        let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file.path)
+        let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file.path, reverse: true)
         try await applyPatch(patch, in: repositoryURL, reverse: true)
     }
 
     func unstage(hunk: DiffHunk, file: StatusFile, in repositoryURL: URL) async throws {
-        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file.path)
+        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file.path, reverse: true)
         try await applyPatch(patch, in: repositoryURL, cached: true, reverse: true)
     }
 
     func unstage(lines: [DiffLine], hunk: DiffHunk, file: StatusFile, in repositoryURL: URL) async throws {
-        let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file.path)
+        let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file.path, reverse: true)
         try await applyPatch(patch, in: repositoryURL, cached: true, reverse: true)
     }
 

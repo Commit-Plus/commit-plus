@@ -267,7 +267,7 @@ struct HunkView: View {
                     .pointingHandCursor()
 
                     Button("Discard") {
-                        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file!.path)
+                        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file!.path, reverse: true)
                         performPatchAction(label: "Discard hunk in \(file!.displayName)", patch: patch, cached: false, reverse: true)
                     }
                     .buttonStyle(GlassButtonStyle(tint: .red, fontSize: 10 * textScale))
@@ -306,7 +306,7 @@ struct HunkView: View {
                         stageHunk()
                     }
                     Button("Discard Hunk") {
-                        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file!.path)
+                        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file!.path, reverse: true)
                         performPatchAction(label: "Discard hunk in \(file!.displayName)", patch: patch, cached: false, reverse: true)
                     }
 
@@ -317,7 +317,7 @@ struct HunkView: View {
                         }
                         Button("Discard Selected Lines") {
                             let lines = expandedSelectedLines(for: hunk)
-                            let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file!.path)
+                            let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file!.path, reverse: true)
                             performPatchAction(label: "Discard selected lines in \(file!.displayName)", patch: patch, cached: false, reverse: true)
                         }
                     }
@@ -353,7 +353,7 @@ struct HunkView: View {
                         stageHunk()
                     }
                     Button("Discard Hunk") {
-                        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file!.path)
+                        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file!.path, reverse: true)
                         performPatchAction(label: "Discard hunk in \(file!.displayName)", patch: patch, cached: false, reverse: true)
                     }
 
@@ -364,7 +364,7 @@ struct HunkView: View {
                         }
                         Button("Discard Selected Lines") {
                             let lines = expandedSelectedLines(for: hunk)
-                            let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file!.path)
+                            let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file!.path, reverse: true)
                             performPatchAction(label: "Discard selected lines in \(file!.displayName)", patch: patch, cached: false, reverse: true)
                         }
                     }
@@ -481,7 +481,7 @@ struct HunkView: View {
 
     private func unstageHunk() {
         guard let file else { return }
-        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file.path)
+        let patch = DiffPatchBuilder.patchString(for: hunk, filePath: file.path, reverse: true)
         performPatchAction(
             label: "Unstage hunk in \(file.displayName)",
             patch: patch,
@@ -505,7 +505,7 @@ struct HunkView: View {
     private func unstageSelectedLines() {
         guard let file else { return }
         let lines = expandedSelectedLines(for: hunk)
-        let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file.path)
+        let patch = DiffPatchBuilder.patchString(for: hunk, selectedLines: lines, filePath: file.path, reverse: true)
         performPatchAction(
             label: "Unstage selected lines in \(file.displayName)",
             patch: patch,
