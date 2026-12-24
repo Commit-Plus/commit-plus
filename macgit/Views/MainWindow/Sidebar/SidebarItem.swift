@@ -26,7 +26,7 @@ enum SidebarItem: String, CaseIterable, Identifiable {
     case hostedIssues = "Issues"
     case search = "Search"
     case gitLFS = "Git LFS"
-    case gitFlow = "Git Flow"
+    case gitFlow = "Workflow"
 
     var id: String { rawValue }
 

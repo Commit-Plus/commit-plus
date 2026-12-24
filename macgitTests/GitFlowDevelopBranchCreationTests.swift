@@ -22,8 +22,8 @@ import XCTest
 final class GitFlowDevelopBranchCreationTests: XCTestCase {
     @MainActor
     func testDevelopSheetPreservesRequestAcrossAsyncCallbackConversion() async throws {
-        let request = GitFlowDevelopBranchRequest(name: "develop", startingPoint: "main")
-        let sheet = CreateGitFlowDevelopBranchSheet(
+        let request = GitFlowBaseBranchRequest(name: "develop", startingPoint: "main")
+        let sheet = CreateGitFlowBaseBranchSheet(
             suggestedName: request.name,
             startingPoint: request.startingPoint,
             onCreate: { receivedRequest in
@@ -42,9 +42,8 @@ final class GitFlowDevelopBranchCreationTests: XCTestCase {
         let repositoryURL = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repositoryURL) }
 
-        let branch = try await GitFlowService().createDevelopBranch(
-            name: " develop ",
-            startingPoint: "main",
+        let branch = try await GitFlowService().createBaseBranch(
+                GitFlowBaseBranchRequest(name: " develop ", startingPoint: "main"),
             in: repositoryURL
         )
         let currentBranch = await GitStatusService.shared.currentBranch(in: repositoryURL)
@@ -62,15 +61,14 @@ final class GitFlowDevelopBranchCreationTests: XCTestCase {
         try runGit(["branch", "develop"], in: repositoryURL)
 
         do {
-            _ = try await GitFlowService().createDevelopBranch(
-                name: "develop",
-                startingPoint: "main",
+            _ = try await GitFlowService().createBaseBranch(
+                GitFlowBaseBranchRequest(name: "develop", startingPoint: "main"),
                 in: repositoryURL
             )
             XCTFail("Expected existing branch validation to fail")
         } catch {
             XCTAssertEqual(
-                error as? GitFlowDevelopBranchCreationError,
+                error as? GitFlowBaseBranchCreationError,
                 .branchAlreadyExists("develop")
             )
         }

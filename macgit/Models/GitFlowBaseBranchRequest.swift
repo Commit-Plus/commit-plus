@@ -16,12 +16,14 @@
 //  along with this program.  If not, see <https://www.gnu.org/licenses/>.
 //
 
-struct SidebarGitFlowActions {
-    let toggleSection: () -> Void
-    let start: (GitFlowTopicKind) -> Void
-    let finish: (GitFlowTopicKind) -> Void
-    let resumeFinish: () -> Void
-    let abortFinish: () -> Void
-    let editWorkflow: () -> Void
-    let disableWorkflow: () -> Void
+import Foundation
+
+final class GitFlowBaseBranchRequest: Sendable {
+    let name: String
+    let startingPoint: String
+
+    init(name: String, startingPoint: String) {
+        self.name = name
+        self.startingPoint = startingPoint
+    }
 }

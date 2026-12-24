@@ -50,20 +50,20 @@ final class GitFlowLitePhase1Tests: XCTestCase {
         let planner = GitFlowPlanner()
 
         XCTAssertEqual(
-            try planner.startPlan(kind: .feature, topicName: "search", configuration: configuration),
-            GitFlowStartPlan(kind: .feature, branchName: "feature/search", baseBranch: "develop")
+            try planner.startPlan(topicID: .feature, topicName: "search", configuration: configuration),
+            GitFlowStartPlan(topicID: .feature, branchName: "feature/search", baseBranch: "develop")
         )
         XCTAssertEqual(
-            try planner.startPlan(kind: .bugfix, topicName: "empty-state", configuration: configuration),
-            GitFlowStartPlan(kind: .bugfix, branchName: "bugfix/empty-state", baseBranch: "develop")
+            try planner.startPlan(topicID: .bugfix, topicName: "empty-state", configuration: configuration),
+            GitFlowStartPlan(topicID: .bugfix, branchName: "bugfix/empty-state", baseBranch: "develop")
         )
         XCTAssertEqual(
-            try planner.startPlan(kind: .release, topicName: "2.0.0", configuration: configuration),
-            GitFlowStartPlan(kind: .release, branchName: "release/2.0.0", baseBranch: "develop")
+            try planner.startPlan(topicID: .release, topicName: "2.0.0", configuration: configuration),
+            GitFlowStartPlan(topicID: .release, branchName: "release/2.0.0", baseBranch: "develop")
         )
         XCTAssertEqual(
-            try planner.startPlan(kind: .hotfix, topicName: "2.0.1", configuration: configuration),
-            GitFlowStartPlan(kind: .hotfix, branchName: "hotfix/2.0.1", baseBranch: "main")
+            try planner.startPlan(topicID: .hotfix, topicName: "2.0.1", configuration: configuration),
+            GitFlowStartPlan(topicID: .hotfix, branchName: "hotfix/2.0.1", baseBranch: "main")
         )
     }
 
@@ -76,10 +76,10 @@ final class GitFlowLitePhase1Tests: XCTestCase {
             hotfixPrefix: "hotfix/"
         )
 
-        XCTAssertEqual(configuration.normalized().featurePrefix, "feature/")
-        XCTAssertEqual(configuration.normalized().releasePrefix, "release/")
+        XCTAssertEqual(configuration.normalized().topicType(.feature)?.prefix, "feature/")
+        XCTAssertEqual(configuration.normalized().topicType(.release)?.prefix, "release/")
         XCTAssertEqual(
-            GitFlowPlanner().topicKind(for: "bugfix/sidebar", configuration: configuration),
+            GitFlowPlanner().topicType(for: "bugfix/sidebar", configuration: configuration)?.id,
             .bugfix
         )
     }
@@ -94,7 +94,7 @@ final class GitFlowLitePhase1Tests: XCTestCase {
         XCTAssertThrowsError(try GitFlowPlanner().validate(configuration)) { error in
             XCTAssertEqual(
                 error as? GitFlowPlannerError,
-                .invalidConfiguration("Git Flow prefixes must be unique.")
+                .invalidConfiguration("Topic type prefixes must be unique.")
             )
         }
     }
@@ -128,7 +128,7 @@ final class GitFlowLitePhase1Tests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: repositoryURL) }
         let configuration = GitFlowConfiguration(isEnabled: true)
         let plan = try GitFlowPlanner().startPlan(
-            kind: .feature,
+            topicID: .feature,
             topicName: "workflow-menu",
             configuration: configuration
         )
@@ -155,7 +155,7 @@ final class GitFlowLitePhase1Tests: XCTestCase {
             encoding: .utf8
         )
         let plan = try GitFlowPlanner().startPlan(
-            kind: .bugfix,
+            topicID: .bugfix,
             topicName: "dirty-state",
             configuration: GitFlowConfiguration(isEnabled: true)
         )
@@ -173,7 +173,7 @@ final class GitFlowLitePhase1Tests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: repositoryURL) }
         try runGit(["branch", "feature/existing"], in: repositoryURL)
         let plan = try GitFlowPlanner().startPlan(
-            kind: .feature,
+            topicID: .feature,
             topicName: "existing",
             configuration: GitFlowConfiguration(isEnabled: true)
         )
@@ -190,7 +190,7 @@ final class GitFlowLitePhase1Tests: XCTestCase {
         let repositoryURL = try makeRepository()
         defer { try? FileManager.default.removeItem(at: repositoryURL) }
         let plan = try GitFlowPlanner().startPlan(
-            kind: .feature,
+            topicID: .feature,
             topicName: "bad..name",
             configuration: GitFlowConfiguration(isEnabled: true)
         )
@@ -222,7 +222,7 @@ final class GitFlowLitePhase1Tests: XCTestCase {
         try runGit(["commit", "-am", "main change"], in: repositoryURL)
         XCTAssertThrowsError(try runGit(["merge", "conflicting"], in: repositoryURL))
         let plan = try GitFlowPlanner().startPlan(
-            kind: .hotfix,
+            topicID: .hotfix,
             topicName: "blocked",
             configuration: GitFlowConfiguration(isEnabled: true)
         )

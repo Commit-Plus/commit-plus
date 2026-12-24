@@ -25,7 +25,7 @@ import SwiftUI
 enum RepositorySettingsTab: String, CaseIterable, Identifiable {
     case remote = "Remote"
     case pullFetch = "Pull & Fetch"
-    case gitFlow = "Git Flow"
+    case gitFlow = "Workflow"
     case advanced = "Advanced"
 
     var id: String { rawValue }
@@ -70,7 +70,7 @@ struct RepositorySettingsSheetView: View {
     let onSave: (RepoSettings) -> Void
     let onSaveGitFlowConfiguration: @MainActor (GitFlowConfiguration) async -> Bool
     let onAuthorizeGitFlowAccess: @MainActor () async -> Bool
-    let onCreateGitFlowDevelopBranch: @MainActor (GitFlowDevelopBranchRequest) async throws -> String
+    let onCreateGitFlowBaseBranch: @MainActor (GitFlowBaseBranchRequest) async throws -> String
     let onSaveProviderAccountPreferences: ([String: String?]) -> Void
     let onSetSSLVerificationException: @MainActor (String, Bool) async throws -> Void
     let onOpenGitIgnore: () -> Void
@@ -88,7 +88,7 @@ struct RepositorySettingsSheetView: View {
     @State private var remoteEditMode: RemoteEditMode = .add
     @State private var selectedProviderAccountIDs: [String: String] = [:]
     @State private var gitFlowConfiguration = GitFlowConfiguration()
-    @State private var showingCreateDevelopBranchSheet = false
+    @State private var baseBranchToCreate: GitFlowBaseBranch?
     @State private var isGitFlowTabAuthorized = false
     @State private var isAuthorizingGitFlowTab = false
     @State private var sslVerificationOverview: RemoteSSLVerificationOverview?
@@ -114,16 +114,20 @@ struct RepositorySettingsSheetView: View {
                             pullFetchTab
                         case .gitFlow:
                             if isGitFlowTabAuthorized {
-                                gitFlowTab
+                                GitFlowSettingsTab(
+                                    configuration: $gitFlowConfiguration,
+                                    branches: branches,
+                                    onCreateBaseBranch: { baseBranchToCreate = $0 }
+                                )
                             } else {
                                 VStack(spacing: 10) {
                                     ProgressView()
-                                    Text("Checking Git Flow access…")
+                                    Text("Checking workflow access…")
                                         .foregroundStyle(.secondary)
                                 }
                                 .frame(maxWidth: .infinity, minHeight: 220)
                                 .accessibilityElement(children: .combine)
-                                .accessibilityLabel("Checking Git Flow access")
+                                .accessibilityLabel("Checking workflow access")
                             }
                         case .advanced:
                             advancedTab
@@ -186,12 +190,12 @@ struct RepositorySettingsSheetView: View {
                 }
             }
         }
-        .replacingSheet(isPresented: $showingCreateDevelopBranchSheet) {
-            CreateGitFlowDevelopBranchSheet(
-                suggestedName: suggestedDevelopBranchName,
-                startingPoint: gitFlowConfiguration.mainBranch,
-                onCreate: onCreateGitFlowDevelopBranch,
-                onCreated: selectCreatedDevelopBranch
+        .replacingSheet(item: $baseBranchToCreate) { baseBranch in
+            CreateGitFlowBaseBranchSheet(
+                suggestedName: baseBranch.name,
+                startingPoint: gitFlowConfiguration.creationStartingPoint(in: branches) ?? "",
+                onCreate: onCreateGitFlowBaseBranch,
+                onCreated: { selectCreatedBaseBranch($0, for: baseBranch.id) }
             )
         }
     }
@@ -213,6 +217,13 @@ struct RepositorySettingsSheetView: View {
 
     private var footer: some View {
         HStack(spacing: 12) {
+            // Next to Save, because the workflow form is longer than the window.
+            if let gitFlowValidationMessage {
+                Label(gitFlowValidationMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             Spacer()
 
             Button("Cancel", role: .cancel) {
@@ -634,160 +645,13 @@ struct RepositorySettingsSheetView: View {
         }
     }
 
-    private var gitFlowTab: some View {
-        Group {
-            Section("Git Flow") {
-                Toggle("Enable Git Flow", isOn: $gitFlowConfiguration.isEnabled)
-                Picker("Sidebar branch labels", selection: $gitFlowConfiguration.roleDisplayMode) {
-                    ForEach(GitFlowRoleDisplayMode.allCases) { mode in
-                        Text(mode.displayName).tag(mode)
-                    }
-                }
-                .pickerStyle(.menu)
-            }
-
-            Section("Branches") {
-                branchPicker(
-                    title: "Main branch",
-                    selection: $gitFlowConfiguration.mainBranch
-                )
-                branchPicker(
-                    title: "Develop branch",
-                    selection: $gitFlowConfiguration.developBranch,
-                    showsCreateDevelopBranchButton: shouldOfferCreateDevelopBranch
-                )
-            }
-            .disabled(!gitFlowConfiguration.isEnabled)
-
-            Section("Branch Prefixes") {
-                prefixField("Feature", text: $gitFlowConfiguration.featurePrefix)
-                prefixField("Bugfix", text: $gitFlowConfiguration.bugfixPrefix)
-                prefixField("Release", text: $gitFlowConfiguration.releasePrefix)
-                prefixField("Hotfix", text: $gitFlowConfiguration.hotfixPrefix)
-            }
-            .disabled(!gitFlowConfiguration.isEnabled)
-
-            Section {
-                Picker("Start new flows in", selection: $gitFlowConfiguration.defaultStartDestination) {
-                    ForEach(GitFlowStartDestination.allCases) { destination in
-                        Text(destination.displayName).tag(destination)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityLabel("Default Git Flow start destination")
-                .accessibilityValue(gitFlowConfiguration.defaultStartDestination.displayName)
-
-            } header: {
-                Text("Start Behavior")
-            } footer: {
-                Text("This is the default. You can change the destination for each flow from the Start sheet.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .disabled(!gitFlowConfiguration.isEnabled)
-
-            Section {
-                switch gitFlowConfiguration.defaultStartDestination {
-                case .currentWorkingCopy:
-                    Toggle("Delete local branch", isOn: $gitFlowConfiguration.deleteLocalBranchOnFinish)
-                        .toggleStyle(.switch)
-                case .newWorktree:
-                    Toggle("Remove local worktree", isOn: $gitFlowConfiguration.removeLocalWorktreeOnFinish)
-                        .toggleStyle(.switch)
-                }
-
-                Picker("Feature & Bugfix", selection: $gitFlowConfiguration.topicFinishStrategy) {
-                    ForEach(GitFlowTopicFinishStrategy.allCases) { strategy in
-                        Text(strategy.displayName).tag(strategy)
-                    }
-                }
-                .pickerStyle(.menu)
-                .accessibilityLabel("Default Feature and Bugfix finish strategy")
-                .accessibilityValue(gitFlowConfiguration.topicFinishStrategy.displayName)
-
-                Toggle(
-                    "Create an annotated tag when finishing Release",
-                    isOn: $gitFlowConfiguration.createReleaseTagOnFinish
-                )
-                Toggle(
-                    "Create an annotated tag when finishing Hotfix",
-                    isOn: $gitFlowConfiguration.createHotfixTagOnFinish
-                )
-
-            } header: {
-                Text("Finish Behavior")
-            } footer: {
-                Text("Release and Hotfix always merge into Main, then Develop. Tag names default to the branch suffix.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-            .disabled(!gitFlowConfiguration.isEnabled)
-
-            if let validationMessage = gitFlowValidationMessage {
-                Label(validationMessage, systemImage: "exclamationmark.triangle.fill")
-                    .font(.subheadline)
-                    .foregroundStyle(.orange)
-            } else if gitFlowConfiguration.isEnabled {
-                Text("Feature, Bugfix, and Release start from Develop. Hotfix starts from Main.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
-        }
-    }
-
-    private func branchPicker(
-        title: String,
-        selection: Binding<String>,
-        showsCreateDevelopBranchButton: Bool = false
-    ) -> some View {
-        LabeledContent(title) {
-            HStack(spacing: 8) {
-                SearchableReferencePicker(
-                    title: title, selection: selection.wrappedValue,
-                    options: branches, searchPrompt: "Search branches",
-                    onSelect: { selection.wrappedValue = $0 })
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(minWidth: 180)
-
-                if showsCreateDevelopBranchButton {
-                    Button("Create New…") {
-                        showingCreateDevelopBranchSheet = true
-                    }
-                    .buttonStyle(.bordered)
-                    .disabled(gitFlowConfiguration.mainBranch.isEmpty)
-                }
-            }
-        }
-    }
-
-    private var shouldOfferCreateDevelopBranch: Bool {
-        let selectedDevelopBranch = gitFlowConfiguration.developBranch
-        return gitFlowConfiguration.isEnabled
-            && (selectedDevelopBranch.isEmpty || !branches.contains(selectedDevelopBranch))
-    }
-
-    private var suggestedDevelopBranchName: String {
-        let selectedDevelopBranch = gitFlowConfiguration.developBranch
-            .trimmingCharacters(in: .whitespacesAndNewlines)
-        return selectedDevelopBranch.isEmpty ? "develop" : selectedDevelopBranch
-    }
-
-    private func selectCreatedDevelopBranch(_ branch: String) {
+    private func selectCreatedBaseBranch(_ branch: String, for id: GitFlowBaseBranchID) {
         if !branches.contains(branch) {
             branches.append(branch)
             branches.sort()
         }
-        gitFlowConfiguration.developBranch = branch
-    }
-
-    private func prefixField(_ title: String, text: Binding<String>) -> some View {
-        LabeledContent(title) {
-            TextField(title, text: text, prompt: Text("\(title.lowercased())/"))
-                .labelsHidden()
-                .multilineTextAlignment(.leading)
-                .textFieldStyle(.roundedBorder)
-                .frame(width: 220)
+        if let index = gitFlowConfiguration.baseBranches.firstIndex(where: { $0.id == id }) {
+            gitFlowConfiguration.baseBranches[index].name = branch
         }
     }
 
@@ -795,12 +659,8 @@ struct RepositorySettingsSheetView: View {
         guard gitFlowConfiguration.isEnabled else { return nil }
         do {
             try GitFlowPlanner().validate(gitFlowConfiguration)
-            let normalized = gitFlowConfiguration.normalized()
-            guard branches.contains(normalized.mainBranch) else {
-                return "The selected Main branch does not exist."
-            }
-            guard branches.contains(normalized.developBranch) else {
-                return "The selected Develop branch does not exist."
+            if let missing = gitFlowConfiguration.normalized().baseBranchNames.first(where: { !branches.contains($0) }) {
+                return "The base branch '\(missing)' does not exist."
             }
             return nil
         } catch {

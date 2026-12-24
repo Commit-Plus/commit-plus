@@ -491,7 +491,7 @@ struct GitUndoExecutor {
         repositoryURL: URL
     ) async throws {
         guard await OpenRepositoryRegistry.shared.isOpen(path) == false else {
-            throw GitError.commandFailed("Close the linked worktree window before undoing this Git Flow start.")
+            throw GitError.commandFailed("Close the linked worktree window before undoing this start.")
         }
 
         let worktreeOutput = try await runner.runGit(
@@ -505,7 +505,7 @@ struct GitUndoExecutor {
             throw GitError.commandFailed("Cannot undo because the linked worktree is checked out to another branch.")
         }
         guard entry.isLocked == false else {
-            throw GitError.commandFailed("Unlock the linked worktree before undoing this Git Flow start.")
+            throw GitError.commandFailed("Unlock the linked worktree before undoing this start.")
         }
 
         let status = try await runner.runGit(arguments: ["status", "--porcelain"], in: path)
@@ -522,7 +522,7 @@ struct GitUndoExecutor {
         let branchTip = try await branchSupport.tip(of: branch, in: repositoryURL)
         let worktreeTip = try await branchSupport.tip(of: "HEAD", in: path)
         guard branchTip == expectedTip, worktreeTip == expectedTip else {
-            throw GitError.commandFailed("Cannot undo because the Git Flow branch has new commits.")
+            throw GitError.commandFailed("Cannot undo because the topic branch has new commits.")
         }
 
         _ = try await runner.runGit(arguments: ["worktree", "remove", path.path], in: repositoryURL)

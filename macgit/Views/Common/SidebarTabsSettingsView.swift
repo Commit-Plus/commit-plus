@@ -47,8 +47,8 @@ struct SidebarTabsSettingsView: View {
                 )
 
                 SettingsToggleRow(
-                    title: "Show Git Flow",
-                    detail: "Include Git Flow in the Workspace section of the repository sidebar.",
+                    title: "Show Workflow",
+                    detail: "Include Workflow in the Workspace section of the repository sidebar.",
                     isOn: $appState.showGitFlow
                 )
 

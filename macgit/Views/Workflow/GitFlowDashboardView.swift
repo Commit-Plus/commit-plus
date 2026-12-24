@@ -49,20 +49,20 @@ struct GitFlowDashboardView: View {
                     }
 
                     LazyVGrid(columns: columns, alignment: .leading, spacing: 16) {
-                        ForEach(GitFlowTopicKind.allCases) { kind in
+                        ForEach(configuration.topicTypes) { topic in
                             GitFlowTopicCard(
-                                kind: kind,
-                                prefix: configuration.prefix(for: kind),
-                                baseBranch: configuration.baseBranch(for: kind),
-                                canStart: commandState.canStart(kind),
-                                canFinish: commandState.canFinish(kind),
-                                onStart: { perform(.start(kind)) },
-                                onFinish: { perform(.finish(kind)) }
+                                topic: topic,
+                                startBranch: configuration.startBranch(for: topic),
+                                finishTargets: configuration.finishTargets(for: topic),
+                                canStart: commandState.canStart(topic.id),
+                                canFinish: commandState.canFinish(topic.id),
+                                onStart: { perform(.start(topic.id)) },
+                                onFinish: { perform(.finish(topic.id)) }
                             )
                         }
                     }
 
-                    Text("Finish is available for the flow that matches the current branch.")
+                    Text("Finish is available for the topic type that matches the current branch.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 } else {
@@ -85,7 +85,7 @@ struct GitFlowDashboardView: View {
                 .background(Color.accentColor.opacity(0.12), in: RoundedRectangle(cornerRadius: 12))
 
             VStack(alignment: .leading, spacing: 5) {
-                Text("Git Flow")
+                Text("Workflow")
                     .font(.title2)
                     .bold()
                 Text("Start and finish structured branches without leaving your repository workspace.")
@@ -113,8 +113,8 @@ struct GitFlowDashboardView: View {
                 .padding(.vertical, 4)
 
             statusColumn(
-                title: "PRIMARY BRANCHES",
-                value: "\(configuration.mainBranch)  ·  \(configuration.developBranch)",
+                title: "BASE BRANCHES",
+                value: configuration.baseBranchNames.joined(separator: "  ·  "),
                 icon: "point.topleft.down.to.point.bottomright.curvepath"
             )
 
@@ -124,7 +124,7 @@ struct GitFlowDashboardView: View {
             statusColumn(
                 title: "STATUS",
                 value: activeFlowName,
-                icon: commandState.currentKind == nil ? "checkmark.circle.fill" : "circle.fill"
+                icon: commandState.currentTopicID == nil ? "checkmark.circle.fill" : "circle.fill"
             )
         }
         .padding(16)
@@ -136,8 +136,8 @@ struct GitFlowDashboardView: View {
     }
 
     private var activeFlowName: String {
-        if let kind = commandState.currentKind {
-            return "Active \(kind.displayName)"
+        if let topic = commandState.currentTopicID.flatMap(configuration.topicType) {
+            return "Active \(topic.name)"
         }
         return "Ready"
     }
@@ -158,11 +158,11 @@ struct GitFlowDashboardView: View {
 
     private var setupPrompt: some View {
         ContentUnavailableView {
-            Label("Set Up Git Flow", systemImage: "point.3.connected.trianglepath.dotted")
+            Label("Set Up Workflow", systemImage: "point.3.connected.trianglepath.dotted")
         } description: {
-            Text("Choose your Main and Develop branches, branch prefixes, and finish strategy to get started.")
+            Text("Start from git-flow, GitHub Flow, or GitLab Flow, then adjust its branches and topic types.")
         } actions: {
-            Button("Set Up Git Flow…") {
+            Button("Set Up Workflow…") {
                 perform(.configure)
             }
             .buttonStyle(.borderedProminent)

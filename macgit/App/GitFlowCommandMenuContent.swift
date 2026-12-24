@@ -39,35 +39,35 @@ struct GitFlowCommandMenuContent: View {
                 Divider()
             }
 
-            ForEach(GitFlowTopicKind.allCases) { kind in
-                Button("Start \(kind.displayName)…") {
-                    perform(.start(kind))
+            ForEach(state.topicTypes) { topic in
+                Button("Start \(topic.name)…") {
+                    perform(.start(topic.id))
                 }
-                .disabled(!state.canStart(kind))
+                .disabled(!state.canStart(topic.id))
 
-                Button("Finish \(kind.displayName)…") {
-                    perform(.finish(kind))
+                Button("Finish \(topic.name)…") {
+                    perform(.finish(topic.id))
                 }
-                .disabled(!state.canFinish(kind))
+                .disabled(!state.canFinish(topic.id))
 
-                if kind != GitFlowTopicKind.allCases.last {
+                if topic.id != state.topicTypes.last?.id {
                     Divider()
                 }
             }
 
             Divider()
 
-            Button("Configure Git Flow…") {
+            Button("Configure Workflow…") {
                 perform(.configure)
             }
             .disabled(!state.canConfigure)
 
-            Button("Disable Git Flow") {
+            Button("Disable Workflow") {
                 perform(.disable)
             }
             .disabled(state.operationInProgress)
         } else {
-            Button("Set Up Git Flow…") {
+            Button("Set Up Workflow…") {
                 perform(.configure)
             }
             .disabled(!hasOpenRepository || state?.canConfigure == false)

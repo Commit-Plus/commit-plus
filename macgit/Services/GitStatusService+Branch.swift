@@ -171,15 +171,19 @@ extension GitStatusService {
         return result
     }
 
+    /// A squashed topic is not an ancestor of its target; its caller checks the integration itself.
     func deleteFinishedGitFlowBranch(
-        name: String, expectedTip: String, targetBranch: String, targetTip: String, in repositoryURL: URL
+        name: String, expectedTip: String, targetBranch: String, targetTip: String,
+        wasSquashed: Bool = false, in repositoryURL: URL
     ) async throws {
         _ = try await runGit(arguments: ["check-ref-format", "refs/heads/\(name)"], in: repositoryURL)
         _ = try await runGit(arguments: ["check-ref-format", "refs/heads/\(targetBranch)"], in: repositoryURL)
-        _ = try await runGit(
-            arguments: ["merge-base", "--is-ancestor", expectedTip, targetTip],
-            in: repositoryURL
-        )
+        if !wasSquashed {
+            _ = try await runGit(
+                arguments: ["merge-base", "--is-ancestor", expectedTip, targetTip],
+                in: repositoryURL
+            )
+        }
         guard try await GitBranchUndoSupport().tip(of: name, in: repositoryURL) == expectedTip else {
             throw GitFlowFinishError.sourceRefMoved(name)
         }

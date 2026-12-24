@@ -47,7 +47,7 @@ final class GitFlowLitePhase4Tests: XCTestCase {
     func testPlannerCarriesDestinationPathAndTrimmedLabel() throws {
         let path = URL(fileURLWithPath: "/tmp/commitplus-phase-4", isDirectory: true)
         let plan = try GitFlowPlanner().startPlan(
-            kind: .hotfix,
+            topicID: .hotfix,
             topicName: "2.0.1",
             configuration: GitFlowConfiguration(isEnabled: true),
             destination: .newWorktree,
@@ -73,7 +73,7 @@ final class GitFlowLitePhase4Tests: XCTestCase {
         )
         let originalHead = try runGitOutput(["rev-parse", "HEAD"], in: repositoryURL)
         let plan = try GitFlowPlanner().startPlan(
-            kind: .feature,
+            topicID: .feature,
             topicName: "worktree-start",
             configuration: GitFlowConfiguration(isEnabled: true),
             destination: .newWorktree,
@@ -100,7 +100,7 @@ final class GitFlowLitePhase4Tests: XCTestCase {
         defer { cleanUp(repositoryURL, worktreeURL) }
         try FileManager.default.createDirectory(at: worktreeURL, withIntermediateDirectories: true)
         let plan = GitFlowStartPlan(
-            kind: .bugfix,
+            topicID: .bugfix,
             branchName: "bugfix/existing-path",
             baseBranch: "develop",
             destination: .newWorktree,
@@ -122,7 +122,7 @@ final class GitFlowLitePhase4Tests: XCTestCase {
         let worktreeURL = siblingPath(for: repositoryURL, suffix: "undo")
         defer { cleanUp(repositoryURL, worktreeURL) }
         let plan = GitFlowStartPlan(
-            kind: .release,
+            topicID: .release,
             branchName: "release/3.0.0",
             baseBranch: "develop",
             destination: .newWorktree,
@@ -160,7 +160,7 @@ final class GitFlowLitePhase4Tests: XCTestCase {
         let worktreeURL = siblingPath(for: repositoryURL, suffix: "guard")
         defer { cleanUp(repositoryURL, worktreeURL) }
         let plan = GitFlowStartPlan(
-            kind: .feature,
+            topicID: .feature,
             branchName: "feature/guarded",
             baseBranch: "develop",
             destination: .newWorktree,

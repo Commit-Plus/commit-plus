@@ -18,11 +18,11 @@
 
 import SwiftUI
 
-struct CreateGitFlowDevelopBranchSheet: View {
+struct CreateGitFlowBaseBranchSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     let startingPoint: String
-    let onCreate: @MainActor (GitFlowDevelopBranchRequest) async throws -> String
+    let onCreate: @MainActor (GitFlowBaseBranchRequest) async throws -> String
     let onCreated: (String) -> Void
 
     @State private var branchName: String
@@ -32,7 +32,7 @@ struct CreateGitFlowDevelopBranchSheet: View {
     init(
         suggestedName: String,
         startingPoint: String,
-        onCreate: @escaping @MainActor (GitFlowDevelopBranchRequest) async throws -> String,
+        onCreate: @escaping @MainActor (GitFlowBaseBranchRequest) async throws -> String,
         onCreated: @escaping (String) -> Void
     ) {
         self.startingPoint = startingPoint
@@ -43,12 +43,12 @@ struct CreateGitFlowDevelopBranchSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Create Develop Branch")
+            Text("Create Base Branch")
                 .font(.title2)
                 .bold()
 
             LabeledContent("Branch name") {
-                TextField("develop", text: $branchName)
+                TextField("Branch name", text: $branchName)
                     .textFieldStyle(.roundedBorder)
                     .frame(minWidth: 220)
             }
@@ -92,7 +92,7 @@ struct CreateGitFlowDevelopBranchSheet: View {
     private func createBranch() {
         errorMessage = nil
         isCreating = true
-        let request = GitFlowDevelopBranchRequest(
+        let request = GitFlowBaseBranchRequest(
             name: trimmedBranchName,
             startingPoint: startingPoint
         )

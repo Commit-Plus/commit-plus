@@ -45,7 +45,7 @@ Commit+ does not try to be another coding agent. It is the place where you **sup
 
 - **Checkpoints and rewind**: While a repository is open, Commit+ automatically snapshots your working tree as files change, including untracked files and staged changes. Browse the timeline, see what an agent changed and when, and restore everything or only the files you pick. Every restore is protected by a safety checkpoint and can be undone. Checkpoints never touch branches, history, or remotes. Create a named one with `Shift+Cmd+K` before a big agent run. See [Checkpoints](https://docs.commitplus.app/features/checkpoints).
 - **Undo for Git actions**: Undo and redo commits, stashes, discards, branch operations, history rewrites, and supported remote actions, with precondition checks before anything destructive runs.
-- **Worktrees for parallel agents**: Create, label, move, lock, and remove worktrees from the sidebar, each with its own independent checkpoint timeline. Git Flow topics can start directly in a new worktree.
+- **Worktrees for parallel agents**: Create, label, move, lock, and remove worktrees from the sidebar, each with its own independent checkpoint timeline. Workflow topics can start directly in a new worktree.
 - **Repository AI with guardrails**: Ask questions about your repository and let the assistant run Git actions only through typed tools, policies, and your confirmation. Bring your own key (OpenAI, Gemini, Claude, DeepSeek, OpenRouter), use Apple Intelligence, or use a local Claude Code or Codex CLI.
 - **Agent-friendly by design**: Background reads never take Git's index lock, so agents and terminals keep running Git commands while Commit+ is open. The `commit` CLI opens any repository or worktree from Terminal.
 
@@ -103,9 +103,9 @@ Stage and unstage files, apply stashes, reorder or squash commits, cherry-pick o
 - **Worktrees & submodules**: Create and manage worktrees, plus add, initialize, update, synchronize, edit, and remove submodules from the sidebar.
 - **Pull requests**: Create pull requests for GitHub, GitLab, and Bitbucket repositories, with in-app review for GitHub and GitLab.
 
-### Git Flow
+### Workflows
 
-Set up and run feature, bugfix, release, and hotfix flows without an external `git-flow` installation. Start topics in the current repository or a new worktree, finish with merge or rebase strategies, and recover interrupted flows.
+Start from git-flow, GitHub Flow, or GitLab Flow, or define your own base branches and topic types, each with its own prefix, start branch, finish targets, strategy, and tag option. No external `git-flow` installation is needed. Start topics in the current repository or a new worktree, finish with a merge commit, squash, or rebase, and recover interrupted finishes.
 
 ### AI-Assisted Git
 

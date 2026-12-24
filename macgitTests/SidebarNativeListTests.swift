@@ -9,7 +9,7 @@ final class SidebarNativeListTests: XCTestCase {
         .init(trees: [], expanded: [], flags: [], currentBranch: branch, headHash: "",
             sync: [:], fallbackSync: nil, integration: nil, syncingBranches: [], remotes: [],
             remoteBranches: [:], upstream: [:], gitFlow: GitFlowConfiguration(),
-            gitFlowCommands: GitFlowCommandState(isEnabled: false, currentKind: nil,
+            gitFlowCommands: GitFlowCommandState(isEnabled: false, topicTypes: [], currentTopicID: nil,
                 operationInProgress: false, hasPendingFinish: false, hasInvalidRecoveryState: false),
             worktrees: [], stashes: [], submodules: [], subtrees: [])
     }

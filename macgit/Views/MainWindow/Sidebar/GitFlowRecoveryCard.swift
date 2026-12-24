@@ -31,20 +31,20 @@ struct GitFlowRecoveryCard: View {
             if let checkpoint {
                 Label("Finish paused", systemImage: "exclamationmark.arrow.triangle.2.circlepath")
                     .bold()
-                Text("\(checkpoint.plan.kind.displayName): \(checkpoint.plan.sourceBranch)")
+                Text("\(checkpoint.plan.topicName): \(checkpoint.plan.sourceBranch)")
                     .lineLimit(2)
-                Text(checkpoint.phase.recoveryDescription)
+                Text(checkpoint.recoveryDescription)
                     .foregroundStyle(.secondary)
-                Text(checkpoint.phase.recoveryGuidance)
+                Text(checkpoint.recoveryGuidance)
                     .foregroundStyle(.secondary)
 
                 HStack {
                     Button("Resume", action: onResume)
                         .disabled(!actionsEnabled)
-                        .accessibilityHint("Continues the paused Git Flow finish after conflicts are resolved.")
+                        .accessibilityHint("Continues the paused finish after conflicts are resolved.")
                     Button("Abort", role: .destructive, action: onAbort)
                         .disabled(!actionsEnabled)
-                        .accessibilityHint("Aborts the paused Git Flow finish and restores guarded refs.")
+                        .accessibilityHint("Aborts the paused finish and restores guarded refs.")
                 }
             } else if let issue {
                 Label("Recovery state unavailable", systemImage: "exclamationmark.triangle.fill")
@@ -58,29 +58,30 @@ struct GitFlowRecoveryCard: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.quaternary, in: RoundedRectangle(cornerRadius: 7))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Git Flow recovery")
+        .accessibilityLabel("Workflow recovery")
     }
 }
 
-private extension GitFlowFinishCheckpoint.Phase {
+private extension GitFlowFinishCheckpoint {
     var recoveryDescription: String {
-        switch self {
-        case .primaryMerge:
-            return "Step: merge into Main or the primary target"
-        case .secondaryMerge:
-            return "Step: merge into Develop"
-        case .topicRebase:
-            return "Step: rebase the topic branch"
-        case .topicFastForward:
-            return "Step: fast-forward Develop"
+        guard let target = currentTargetBranch else { return "Step: finish the remaining steps" }
+        switch step {
+        case .merge:
+            return "Step: merge into \(target)"
+        case .squash:
+            return "Step: squash into \(target)"
+        case .rebase:
+            return "Step: rebase onto \(target)"
+        case .fastForward:
+            return "Step: fast-forward \(target)"
         }
     }
 
     var recoveryGuidance: String {
-        switch self {
-        case .primaryMerge, .secondaryMerge, .topicRebase:
+        switch step {
+        case .merge, .squash, .rebase:
             return "If Git reports conflicts, resolve them in File Status before Resume."
-        case .topicFastForward:
+        case .fastForward:
             return "Resume to continue the recorded fast-forward step."
         }
     }

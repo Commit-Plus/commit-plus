@@ -25,6 +25,13 @@ protocol GitFlowConfigurationCloudStore {
         uid: String
     ) async throws -> GitFlowCloudConfiguration?
 
+    /// The copy of app versions with the fixed Git Flow model. It is only imported, never written.
+    func legacyConfiguration(
+        repositoryID: String,
+        uid: String
+    ) async throws -> GitFlowCloudConfiguration?
+
+    /// Throws `unsupportedVersion` instead of replacing a document saved by a newer app.
     func save(
         _ configuration: GitFlowCloudConfiguration,
         repositoryID: String,

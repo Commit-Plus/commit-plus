@@ -572,7 +572,7 @@ struct macgitApp: App {
 
                 Divider()
 
-                Menu("Git Flow") {
+                Menu("Workflow") {
                     GitFlowCommandMenuContent(
                         state: gitFlowCommandState,
                         hasOpenRepository: gitFlowCommandState != nil,
@@ -714,7 +714,7 @@ struct macgitApp: App {
                 }
                 .keyboardShortcut("t", modifiers: [.command, .option])
                 Toggle(isOn: $appState.showGitFlow) {
-                    Label("Show Git Flow", systemImage: "point.3.connected.trianglepath.dotted")
+                    Label("Show Workflow", systemImage: "point.3.connected.trianglepath.dotted")
                 }
                 Toggle(isOn: $appState.showSubmodules) {
                     Label("Show Submodules", systemImage: "folder.badge.gearshape")

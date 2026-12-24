@@ -25,15 +25,14 @@ final class GitFlowLitePhase3Tests: XCTestCase {
 
         XCTAssertEqual(
             try GitFlowPlanner().finishPlan(
-                kind: .release,
+                topicID: .release,
                 currentBranch: "release/2.1.0",
                 configuration: configuration
             ),
             GitFlowFinishPlan(
-                kind: .release,
+                topicID: .release,
                 sourceBranch: "release/2.1.0",
-                targetBranch: "main",
-                secondaryTargetBranch: "develop",
+                targetBranches: ["main", "develop"],
                 tagName: "2.1.0",
                 createTag: true,
                 deleteSourceBranch: true
@@ -41,15 +40,14 @@ final class GitFlowLitePhase3Tests: XCTestCase {
         )
         XCTAssertEqual(
             try GitFlowPlanner().finishPlan(
-                kind: .hotfix,
+                topicID: .hotfix,
                 currentBranch: "hotfix/2.1.1",
                 configuration: configuration
             ),
             GitFlowFinishPlan(
-                kind: .hotfix,
+                topicID: .hotfix,
                 sourceBranch: "hotfix/2.1.1",
-                targetBranch: "main",
-                secondaryTargetBranch: "develop",
+                targetBranches: ["main", "develop"],
                 tagName: "2.1.1",
                 createTag: true,
                 deleteSourceBranch: true
@@ -64,10 +62,9 @@ final class GitFlowLitePhase3Tests: XCTestCase {
 
         let result = try await GitFlowService().finish(
             GitFlowFinishPlan(
-                kind: .release,
+                topicID: .release,
                 sourceBranch: "release/2.1.0",
-                targetBranch: "main",
-                secondaryTargetBranch: "develop",
+                targetBranches: ["main", "develop"],
                 tagName: "2.1.0",
                 createTag: true,
                 deleteSourceBranch: true
@@ -92,10 +89,9 @@ final class GitFlowLitePhase3Tests: XCTestCase {
 
         let result = try await GitFlowService().finish(
             GitFlowFinishPlan(
-                kind: .hotfix,
+                topicID: .hotfix,
                 sourceBranch: "hotfix/2.1.1",
-                targetBranch: "main",
-                secondaryTargetBranch: "develop",
+                targetBranches: ["main", "develop"],
                 tagName: "2.1.1",
                 createTag: true,
                 deleteSourceBranch: true
@@ -120,10 +116,9 @@ final class GitFlowLitePhase3Tests: XCTestCase {
         do {
             _ = try await GitFlowService().finish(
                 GitFlowFinishPlan(
-                    kind: .release,
+                    topicID: .release,
                     sourceBranch: "release/2.1.0",
-                    targetBranch: "main",
-                    secondaryTargetBranch: "develop",
+                    targetBranches: ["main", "develop"],
                     tagName: "2.1.0",
                     createTag: true,
                     deleteSourceBranch: true
@@ -148,10 +143,9 @@ final class GitFlowLitePhase3Tests: XCTestCase {
         do {
             _ = try await GitFlowService().finish(
                 GitFlowFinishPlan(
-                    kind: .release,
+                    topicID: .release,
                     sourceBranch: "release/2.1.0",
-                    targetBranch: "main",
-                    secondaryTargetBranch: "develop",
+                    targetBranches: ["main", "develop"],
                     tagName: "2.1.0",
                     createTag: true,
                     deleteSourceBranch: true
@@ -164,7 +158,7 @@ final class GitFlowLitePhase3Tests: XCTestCase {
             let isMergeInProgress = await GitStatusService.shared.isMergeInProgress(in: repositoryURL)
             let currentBranch = await GitStatusService.shared.currentBranch(in: repositoryURL)
             XCTAssertNotNil(checkpoint)
-            XCTAssertEqual(checkpoint?.phase, .primaryMerge)
+            XCTAssertEqual(checkpoint?.step, .merge)
             XCTAssertTrue(isMergeInProgress)
             XCTAssertEqual(currentBranch, "main")
         }

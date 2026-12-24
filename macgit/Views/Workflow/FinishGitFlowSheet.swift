@@ -28,6 +28,7 @@ struct FinishGitFlowSheet: View {
 
     @State private var isFinishing = false
     @State private var strategy: GitFlowTopicFinishStrategy
+    @State private var commitMessage: String
     @State private var createTag: Bool
     @State private var tagName: String
     @State private var tagValidationMessage: String?
@@ -48,6 +49,7 @@ struct FinishGitFlowSheet: View {
         self.onFinish = onFinish
         _removeWorktree = State(initialValue: plan.removeWorktree)
         _strategy = State(initialValue: plan.strategy)
+        _commitMessage = State(initialValue: plan.squashMessage)
         _createTag = State(initialValue: plan.createTag)
         _tagName = State(initialValue: plan.tagName ?? "")
         _deleteSourceBranch = State(initialValue: plan.deleteSourceBranch)
@@ -55,7 +57,7 @@ struct FinishGitFlowSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 20) {
-            Text("Finish \(initialPlan.kind.displayName)")
+            Text("Finish \(initialPlan.topicName)")
                 .font(.title2)
                 .bold()
 
@@ -86,7 +88,7 @@ struct FinishGitFlowSheet: View {
                     .keyboardShortcut(.cancelAction)
                     .disabled(isFinishing)
                 if isFinishing { ProgressView().controlSize(.small) }
-                Button("Finish \(initialPlan.kind.displayName)", action: finish)
+                Button("Finish \(initialPlan.topicName)", action: finish)
                     .keyboardShortcut(.defaultAction)
                     .buttonStyle(GlassProminentButtonStyle(tint: .accentColor, fontSize: 13))
                     .disabled(isFinishDisabled)
@@ -99,51 +101,34 @@ struct FinishGitFlowSheet: View {
             await validateTagIfNeeded()
         }
         .onAppear {
-            isTagNameFocused = initialPlan.kind.requiresReleaseTag && createTag
+            isTagNameFocused = createTag
         }
         .onChange(of: createTag) { _, isEnabled in
             if isEnabled { isTagNameFocused = true }
         }
     }
 
+    private var hasSeveralTargets: Bool { initialPlan.targetBranches.count > 1 }
+
+    private var trimmedCommitMessage: String {
+        commitMessage.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
     @ViewBuilder
     private var targetSummary: some View {
-        if initialPlan.kind.requiresReleaseTag {
+        if hasSeveralTargets {
             LabeledContent("Merge order") {
                 Text(initialPlan.targetBranches.joined(separator: " → ")).bold()
             }
-            LabeledContent("Strategy") { Text("Merge with --no-ff") }
+            LabeledContent("Strategy") { Text(GitFlowTopicFinishStrategy.mergeNoFastForward.displayName) }
         } else {
-            LabeledContent("Finish into") { Text(initialPlan.targetBranch).bold() }
+            LabeledContent("Finish into") { Text(initialPlan.firstTargetBranch).bold() }
         }
     }
 
     @ViewBuilder
     private var finishControls: some View {
-        if initialPlan.kind.requiresReleaseTag {
-            Toggle("Create annotated tag", isOn: $createTag)
-                .toggleStyle(.checkbox)
-                .accessibilityHint("Creates the tag on the Main merge commit. No remote tag is pushed.")
-            if createTag {
-                LabeledContent("Tag name") {
-                    TextField("Version tag", text: $tagName)
-                        .textFieldStyle(.roundedBorder)
-                        .frame(minWidth: 220)
-                        .focused($isTagNameFocused)
-                        .accessibilityLabel("Annotated tag name")
-                }
-                if isValidatingTag {
-                    Label("Checking tag…", systemImage: "clock")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                } else if let tagValidationMessage {
-                    Label(tagValidationMessage, systemImage: "exclamationmark.triangle.fill")
-                        .font(.subheadline)
-                        .foregroundStyle(.orange)
-                        .accessibilityLabel("Tag validation error: \(tagValidationMessage)")
-                }
-            }
-        } else {
+        if !hasSeveralTargets {
             Picker("Strategy", selection: $strategy) {
                 ForEach(GitFlowTopicFinishStrategy.allCases) { option in
                     Text(option.displayName).tag(option)
@@ -152,7 +137,41 @@ struct FinishGitFlowSheet: View {
             .pickerStyle(.segmented)
             .accessibilityLabel("Finish strategy")
             .accessibilityValue(strategy.displayName)
-            .accessibilityHint("Choose a merge commit or rebase followed by fast-forward.")
+            .accessibilityHint("Choose a merge commit, one squashed commit, or rebase followed by fast-forward.")
+        }
+        if strategy == .squash {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Commit message")
+                    .font(.subheadline)
+                TextField("Commit message", text: $commitMessage, axis: .vertical)
+                    .labelsHidden()
+                    .textFieldStyle(.roundedBorder)
+                    .lineLimit(2...6)
+                    .accessibilityLabel("Squash commit message")
+            }
+        }
+
+        Toggle("Create annotated tag", isOn: $createTag)
+            .toggleStyle(.checkbox)
+            .accessibilityHint("Creates the tag on \(initialPlan.firstTargetBranch). No remote tag is pushed.")
+        if createTag {
+            LabeledContent("Tag name") {
+                TextField("Version tag", text: $tagName)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(minWidth: 220)
+                    .focused($isTagNameFocused)
+                    .accessibilityLabel("Annotated tag name")
+            }
+            if isValidatingTag {
+                Label("Checking tag…", systemImage: "clock")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            } else if let tagValidationMessage {
+                Label(tagValidationMessage, systemImage: "exclamationmark.triangle.fill")
+                    .font(.subheadline)
+                    .foregroundStyle(.orange)
+                    .accessibilityLabel("Tag validation error: \(tagValidationMessage)")
+            }
         }
     }
 
@@ -164,26 +183,27 @@ struct FinishGitFlowSheet: View {
     }
 
     private var previewText: String {
-        if initialPlan.kind.requiresReleaseTag {
-            let normalizedTag = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
-            let tagCopy = createTag
-                ? " The annotated tag '\(normalizedTag)' will be created on the Main merge."
-                : " No tag will be created."
-            let deletionCopy = deleteSourceBranch
-                ? " The local source branch will be deleted after both merges succeed."
-                : " The local source branch will be kept."
-            return "Commit+ will merge into \(initialPlan.targetBranches.joined(separator: ", then ")).\(tagCopy)\(deletionCopy)"
+        let source = initialPlan.sourceBranch
+        let target = initialPlan.firstTargetBranch
+        let integration = switch strategy {
+        case .mergeNoFastForward:
+            "Commit+ will create a merge commit on \(initialPlan.targetBranches.joined(separator: ", then "))."
+        case .squash:
+            "Commit+ will add the changes of \(source) to \(target) as one new commit."
+        case .rebaseFastForward:
+            "Commit+ will rebase \(source) onto \(target), then fast-forward \(target). This rewrites the local topic branch and will not force-push it."
         }
-        if strategy == .rebaseFastForward {
-            return "Commit+ will rebase \(initialPlan.sourceBranch) onto \(initialPlan.targetBranch), then fast-forward \(initialPlan.targetBranch). This rewrites the local topic branch and will not force-push it."
-        }
-        return "Commit+ will check out \(initialPlan.targetBranch) and create a merge commit."
+        guard createTag else { return integration }
+        let tag = tagName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return "\(integration) The annotated tag '\(tag)' will be created on \(target)."
     }
 
     private var strategyIcon: String {
-        strategy == .rebaseFastForward && !initialPlan.kind.requiresReleaseTag
-            ? "arrow.triangle.2.circlepath"
-            : "arrow.triangle.merge"
+        switch strategy {
+        case .mergeNoFastForward: "arrow.triangle.merge"
+        case .squash: "arrow.down.right.and.arrow.up.left"
+        case .rebaseFastForward: "arrow.triangle.2.circlepath"
+        }
     }
 
     private var tagValidationKey: String {
@@ -191,13 +211,13 @@ struct FinishGitFlowSheet: View {
     }
 
     private var isFinishDisabled: Bool {
-        isFinishing || (initialPlan.kind.requiresReleaseTag
-            && createTag
-            && (isValidatingTag || tagValidationMessage != nil))
+        isFinishing
+            || (strategy == .squash && trimmedCommitMessage.isEmpty)
+            || (createTag && (isValidatingTag || tagValidationMessage != nil))
     }
 
     private func validateTagIfNeeded() async {
-        guard initialPlan.kind.requiresReleaseTag, createTag else {
+        guard createTag else {
             tagValidationMessage = nil
             isValidatingTag = false
             return
@@ -212,18 +232,18 @@ struct FinishGitFlowSheet: View {
     private func finish() {
         guard !isFinishing else { return }
         isFinishing = true
-        let shouldCreateTag = initialPlan.kind.requiresReleaseTag && createTag
         let plan = GitFlowFinishPlan(
-            kind: initialPlan.kind,
+            topicID: initialPlan.topicID,
+            topicName: initialPlan.topicName,
             sourceBranch: initialPlan.sourceBranch,
-            targetBranch: initialPlan.primaryTargetBranch,
-            secondaryTargetBranch: initialPlan.secondaryTargetBranch,
-            tagName: shouldCreateTag ? tagName.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
-            createTag: shouldCreateTag,
+            targetBranches: initialPlan.targetBranches,
+            tagName: createTag ? tagName.trimmingCharacters(in: .whitespacesAndNewlines) : nil,
+            createTag: createTag,
             deleteSourceBranch: deleteSourceBranch,
             worktreePath: initialPlan.worktreePath,
             removeWorktree: removeWorktree,
-            strategy: initialPlan.kind.requiresReleaseTag ? .mergeNoFastForward : strategy
+            strategy: strategy,
+            commitMessage: strategy == .squash ? trimmedCommitMessage : nil
         )
         onRunRepositoryOperation("Finishing \(plan.sourceBranch)…") {
             let succeeded = await onFinish(plan)

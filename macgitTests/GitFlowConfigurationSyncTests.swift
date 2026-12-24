@@ -26,101 +26,16 @@ final class GitFlowConfigurationSyncTests: XCTestCase {
         throw XCTSkip("Firebase-related tests are switched off.")
     }
 
-    func testCloudDocumentUsesExactDurableConfigurationSchema() throws {
-        let configuration = GitFlowConfiguration(
-            isEnabled: true,
-            mainBranch: "trunk",
-            developBranch: "integration",
-            featurePrefix: "feat/",
-            bugfixPrefix: "fix/",
-            releasePrefix: "ship/",
-            hotfixPrefix: "urgent/",
-            defaultStartDestination: .newWorktree,
-            topicFinishStrategy: .rebaseFastForward,
-            createReleaseTagOnFinish: false,
-            createHotfixTagOnFinish: true
-        )
+    func testCloudDocumentAcceptsFirestoreTimestamps() throws {
         let cloudConfiguration = GitFlowCloudConfiguration(
-            configuration: configuration,
+            configuration: GitFlowConfiguration(isEnabled: true, mainBranch: "trunk"),
             canonicalKey: "github.com/openai/codex"
         )
-        let timestamp = Timestamp(date: Date(timeIntervalSince1970: 123))
-
-        let document = GitFlowCloudConfigurationDocument.encode(
+        let document = try GitFlowCloudConfigurationDocument.encode(
             cloudConfiguration,
-            updatedAt: timestamp
+            updatedAt: Timestamp(date: Date(timeIntervalSince1970: 123))
         )
-
-        XCTAssertEqual(
-            Set(document.keys),
-            [
-                "roleDisplayMode",
-                "schemaVersion",
-                "canonicalKey",
-                "isEnabled",
-                "mainBranch",
-                "developBranch",
-                "featurePrefix",
-                "bugfixPrefix",
-                "releasePrefix",
-                "hotfixPrefix",
-                "topicFinishStrategy",
-                "createReleaseTagOnFinish",
-                "createHotfixTagOnFinish",
-                "updatedAt",
-            ]
-        )
-        XCTAssertNil(document["defaultStartDestination"])
-        XCTAssertNil(document["repositoryPath"])
-        XCTAssertNil(document["recoveryCheckpoint"])
-        XCTAssertEqual(
-            try GitFlowCloudConfigurationDocument.decode(document),
-            cloudConfiguration
-        )
-
-        var documentWithLocalState = document
-        documentWithLocalState["defaultStartDestination"] = "newWorktree"
-        XCTAssertThrowsError(
-            try GitFlowCloudConfigurationDocument.decode(documentWithLocalState)
-        )
-    }
-
-    func testRoleDisplayModeRoundTripsAndAcceptsLegacyDocuments() throws {
-        for mode in GitFlowRoleDisplayMode.allCases {
-            let local = GitFlowConfiguration(roleDisplayMode: mode)
-            let cloud = GitFlowCloudConfiguration(configuration: local, canonicalKey: "github.com/example/repo")
-            var document = GitFlowCloudConfigurationDocument.encode(cloud, updatedAt: Timestamp(date: Date()))
-            let decoded = try GitFlowCloudConfigurationDocument.decode(document)
-            XCTAssertEqual(decoded.applying(to: GitFlowConfiguration()).roleDisplayMode, mode)
-            document.removeValue(forKey: "roleDisplayMode")
-            XCTAssertEqual(try GitFlowCloudConfigurationDocument.decode(document).roleDisplayMode, .full)
-            document["roleDisplayMode"] = "invalid"
-            XCTAssertThrowsError(try GitFlowCloudConfigurationDocument.decode(document))
-        }
-    }
-
-    func testApplyingCloudConfigurationPreservesMachineStartDestination() {
-        let local = GitFlowConfiguration(
-            isEnabled: false,
-            defaultStartDestination: .newWorktree
-        )
-        let cloud = GitFlowCloudConfiguration(
-            configuration: GitFlowConfiguration(
-                isEnabled: true,
-                mainBranch: "trunk",
-                developBranch: "next",
-                topicFinishStrategy: .rebaseFastForward
-            ),
-            canonicalKey: "github.com/openai/codex"
-        )
-
-        let merged = cloud.applying(to: local)
-
-        XCTAssertTrue(merged.isEnabled)
-        XCTAssertEqual(merged.mainBranch, "trunk")
-        XCTAssertEqual(merged.developBranch, "next")
-        XCTAssertEqual(merged.topicFinishStrategy, .rebaseFastForward)
-        XCTAssertEqual(merged.defaultStartDestination, .newWorktree)
+        XCTAssertEqual(try GitFlowCloudConfigurationDocument.decode(document), cloudConfiguration)
     }
 
     func testNewCloneDownloadsCloudConfigurationIntoLocalCache() async throws {
@@ -162,8 +77,8 @@ final class GitFlowConfigurationSyncTests: XCTestCase {
         )
 
         let resolved = try XCTUnwrap(outcome.configuration)
-        XCTAssertEqual(resolved.mainBranch, "trunk")
-        XCTAssertEqual(resolved.featurePrefix, "feat/")
+        XCTAssertEqual(resolved.baseBranches.first?.name, "trunk")
+        XCTAssertEqual(resolved.topicType(.feature)?.prefix, "feat/")
         XCTAssertEqual(resolved.defaultStartDestination, .newWorktree)
         XCTAssertNil(outcome.warningMessage)
         let cachedConfiguration = await GitFlowConfigurationStore().configuration(
@@ -207,8 +122,8 @@ final class GitFlowConfigurationSyncTests: XCTestCase {
         XCTAssertNil(outcome.configuration)
         XCTAssertNil(outcome.warningMessage)
         XCTAssertEqual(cloudStore.savedRepositoryID, identity.documentID)
-        XCTAssertEqual(cloudStore.savedConfiguration?.mainBranch, "trunk")
-        XCTAssertEqual(cloudStore.savedConfiguration?.developBranch, "next")
+        XCTAssertEqual(cloudStore.savedConfiguration?.baseBranches.first?.name, "trunk")
+        XCTAssertEqual(cloudStore.savedConfiguration?.baseBranches.last?.name, "next")
     }
 
     func testFailedSignedInSaveRetriesLocalConfigurationBeforeReadingCloud() async throws {
@@ -262,8 +177,8 @@ final class GitFlowConfigurationSyncTests: XCTestCase {
         XCTAssertNil(outcome.configuration)
         XCTAssertNil(outcome.warningMessage)
         XCTAssertEqual(cloudStore.configurationRequestCount, 0)
-        XCTAssertEqual(cloudStore.savedConfiguration?.mainBranch, "trunk")
-        XCTAssertEqual(cloudStore.savedConfiguration?.developBranch, "next")
+        XCTAssertEqual(cloudStore.savedConfiguration?.baseBranches.first?.name, "trunk")
+        XCTAssertEqual(cloudStore.savedConfiguration?.baseBranches.last?.name, "next")
         let loadedValue1 = try await fixture.store.readValues(String.self, in: "gitFlowPending")
         XCTAssertTrue(loadedValue1.isEmpty)
     }
@@ -299,7 +214,7 @@ final class GitFlowConfigurationSyncTests: XCTestCase {
         await controller.uploadPendingChange(repositoryURL: repositoryURL, uid: "user-a")
 
         XCTAssertEqual(cloudStore.configurationRequestCount, 0)
-        XCTAssertEqual(cloudStore.savedConfiguration?.mainBranch, "trunk")
+        XCTAssertEqual(cloudStore.savedConfiguration?.baseBranches.first?.name, "trunk")
         let pending = try await fixture.store.readValues(String.self, in: "gitFlowPending")
         XCTAssertTrue(pending.isEmpty)
     }
@@ -354,7 +269,7 @@ final class GitFlowConfigurationSyncTests: XCTestCase {
         )
 
         XCTAssertNil(outcome.configuration, "The older cloud configuration must not replace the local edit")
-        XCTAssertEqual(cloudStore.savedConfiguration?.mainBranch, "trunk")
+        XCTAssertEqual(cloudStore.savedConfiguration?.baseBranches.first?.name, "trunk")
         let pending = try await fixture.store.readValues(String.self, in: "gitFlowPending")
         XCTAssertTrue(pending.isEmpty)
     }
@@ -404,6 +319,10 @@ private final class FakeGitFlowConfigurationCloudStore: GitFlowConfigurationClou
     ) async throws -> GitFlowCloudConfiguration? {
         configurationRequestCount += 1
         return configurationValue
+    }
+
+    func legacyConfiguration(repositoryID: String, uid: String) async throws -> GitFlowCloudConfiguration? {
+        nil
     }
 
     func save(

@@ -88,7 +88,7 @@ extension PlanFeature {
         case .gitLFS:
             "Git LFS"
         case .gitFlow:
-            "Git Flow"
+            "Workflow"
         case .aiCommitMessage:
             "AI commit messages"
         case .repositoryChat:

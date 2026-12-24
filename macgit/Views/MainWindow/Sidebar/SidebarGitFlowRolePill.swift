@@ -12,11 +12,11 @@ final class SidebarGitFlowRolePill: NSView {
         self.role = role
         self.scale = scale
         isHidden = role == nil || mode == .hidden
-        let name = role?.rawValue ?? ""
+        let name = role?.label ?? ""
         text = mode == .initial ? String(name.prefix(1)) : name
         toolTip = name
         font = .systemFont(ofSize: 9 * scale, weight: .semibold)
-        setAccessibilityLabel(role?.rawValue ?? "")
+        setAccessibilityLabel(role?.label ?? "")
         invalidateIntrinsicContentSize()
         needsLayout = true
         needsDisplay = true
@@ -48,14 +48,24 @@ final class SidebarGitFlowRolePill: NSView {
     }
 
     private var color: NSColor {
-        switch role {
-        case .main: .labelColor
-        case .develop: .systemBrown
-        case .feature: .systemPurple
-        case .bugfix: .systemOrange
-        case .hotfix: .systemRed
-        case .release: .systemGreen
-        case nil: .secondaryLabelColor
+        guard let color = role?.color else { return .secondaryLabelColor }
+        return color == .gray ? .labelColor : color.nsColor
+    }
+}
+
+extension GitFlowColor {
+    var nsColor: NSColor {
+        switch self {
+        case .purple: .systemPurple
+        case .blue: .systemBlue
+        case .teal: .systemTeal
+        case .green: .systemGreen
+        case .yellow: .systemYellow
+        case .orange: .systemOrange
+        case .red: .systemRed
+        case .pink: .systemPink
+        case .brown: .systemBrown
+        case .gray: .systemGray
         }
     }
 }

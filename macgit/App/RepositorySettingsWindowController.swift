@@ -28,12 +28,12 @@ final class RepositorySettingsWindowController: NSWindowController, NSWindowDele
         window.title = "Repository Settings"
         window.isReleasedWhenClosed = false
         window.tabbingMode = .disallowed
-        window.contentMinSize = NSSize(width: 600, height: 480)
         window.collectionBehavior = [.fullScreenNone]
         window.standardWindowButton(.zoomButton)?.isEnabled = false
         window.delegate = self
         let hostingView = NSHostingView(rootView: content)
-        hostingView.sizingOptions = []
+        // SwiftUI resets the window's contentMinSize, so the minimum has to come from the content.
+        hostingView.sizingOptions = [.minSize]
         window.contentView = hostingView
         window.setContentSize(NSSize(width: 640, height: 540))
         window.center()

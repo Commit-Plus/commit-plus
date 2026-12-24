@@ -10,7 +10,7 @@ struct JiraIssueListView: View {
     /// The screen stays mounted while hidden, so loading follows visibility rather than appearance.
     let isActive: Bool
     let onOpenJiraSettings: () -> Void
-    let gitFlowEnabled: Bool
+    let topicTypes: [GitFlowTopicType]
     let onCreateBranch: (JiraIssue, IssueBranchTarget) -> Void
     @State private var selection: JiraIssue.ID?
     @AppStorage("jira.detailPanelWidth") private var storedDetailPanelWidth = Double(JiraIssueDetailPanel.defaultWidth)
@@ -328,7 +328,7 @@ struct JiraIssueListView: View {
                 if let issue = selectedIssue {
                     JiraIssueDetailPanel(
                         issue: issue,
-                        gitFlowEnabled: gitFlowEnabled,
+                        topicTypes: topicTypes,
                         onOpen: { open(issue, in: connection) },
                         onCopyKey: { copy(issue.key) },
                         onCopyKeyAndSummary: { copy("\(issue.key) \(issue.summary)") },
@@ -361,8 +361,8 @@ struct JiraIssueListView: View {
 
     @ViewBuilder
     private func createBranchMenu(for issue: JiraIssue) -> some View {
-        let suggested = IssueBranchTarget.suggested(forIssueType: issue.issueTypeName, gitFlowEnabled: gitFlowEnabled)
-        let others = IssueBranchTarget.options(gitFlowEnabled: gitFlowEnabled).filter { $0 != suggested }
+        let suggested = IssueBranchTarget.suggested(forIssueType: issue.issueTypeName, topicTypes: topicTypes)
+        let others = IssueBranchTarget.options(topicTypes: topicTypes).filter { $0 != suggested }
         if others.isEmpty {
             Button("Create Branch…") { onCreateBranch(issue, suggested) }
         } else {
@@ -504,7 +504,7 @@ private struct JiraIssueDetailPanel: View {
 
     @Environment(\.appTextScale) private var textScale
     let issue: JiraIssue
-    let gitFlowEnabled: Bool
+    let topicTypes: [GitFlowTopicType]
     let onOpen: () -> Void
     let onCopyKey: () -> Void
     let onCopyKeyAndSummary: () -> Void
@@ -513,11 +513,11 @@ private struct JiraIssueDetailPanel: View {
     @State private var otherTypesAnchor: NSView?
 
     private var suggestedTarget: IssueBranchTarget {
-        IssueBranchTarget.suggested(forIssueType: issue.issueTypeName, gitFlowEnabled: gitFlowEnabled)
+        IssueBranchTarget.suggested(forIssueType: issue.issueTypeName, topicTypes: topicTypes)
     }
 
     private var otherTargets: [IssueBranchTarget] {
-        IssueBranchTarget.options(gitFlowEnabled: gitFlowEnabled).filter { $0 != suggestedTarget }
+        IssueBranchTarget.options(topicTypes: topicTypes).filter { $0 != suggestedTarget }
     }
 
     var body: some View {

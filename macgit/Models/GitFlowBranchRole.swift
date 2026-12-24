@@ -18,11 +18,23 @@
 
 import Foundation
 
-enum GitFlowBranchRole: String, Equatable {
-    case main = "MAIN"
-    case develop = "DEVELOP"
-    case feature = "FEATURE"
-    case bugfix = "BUGFIX"
-    case release = "RELEASE"
-    case hotfix = "HOTFIX"
+/// How a branch is labeled in the sidebar.
+struct GitFlowBranchRole: Equatable {
+    let label: String
+    let color: GitFlowColor
+
+    init(baseBranch id: GitFlowBaseBranchID) {
+        switch id {
+        case .main: label = "MAIN"
+        case .develop: label = "DEVELOP"
+        case .production: label = "PRODUCTION"
+        default: label = "BASE"
+        }
+        color = id == .develop ? .brown : .gray
+    }
+
+    init(topic: GitFlowTopicType) {
+        label = topic.name.uppercased()
+        color = topic.color
+    }
 }

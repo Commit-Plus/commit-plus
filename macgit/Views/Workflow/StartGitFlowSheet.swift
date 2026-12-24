@@ -21,7 +21,7 @@ import SwiftUI
 struct StartGitFlowSheet: View {
     @Environment(\.dismiss) private var dismiss
 
-    let kind: GitFlowTopicKind
+    let topic: GitFlowTopicType
     let configuration: GitFlowConfiguration
     let worktreeRootURL: URL
     let onRunRepositoryOperation: RepositoryOperationRunner
@@ -38,14 +38,14 @@ struct StartGitFlowSheet: View {
     @FocusState private var isTopicNameFocused: Bool
 
     init(
-        kind: GitFlowTopicKind,
+        topic: GitFlowTopicType,
         configuration: GitFlowConfiguration,
         worktreeRootURL: URL,
         initialTopicName: String? = nil,
         onRunRepositoryOperation: @escaping RepositoryOperationRunner,
         onStart: @escaping @MainActor (GitFlowStartPlan, Bool) async throws -> Bool
     ) {
-        self.kind = kind
+        self.topic = topic
         _topicName = State(initialValue: initialTopicName ?? "")
         self.configuration = configuration
         self.worktreeRootURL = worktreeRootURL
@@ -63,7 +63,7 @@ struct StartGitFlowSheet: View {
             path = nil
         }
         return try? GitFlowPlanner().startPlan(
-            kind: kind,
+            topicID: topic.id,
             topicName: sanitizedTopicName,
             configuration: configuration,
             destination: destination,
@@ -77,8 +77,7 @@ struct StartGitFlowSheet: View {
     }
 
     private var resolvedBranchName: String {
-        configuration.normalized().prefix(for: kind)
-            + sanitizedTopicName
+        topic.prefix + sanitizedTopicName
     }
 
     private var suggestedWorktreePath: String {
@@ -101,7 +100,7 @@ struct StartGitFlowSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            Text("Start \(kind.displayName)")
+            Text("Start \(topic.name)")
                 .font(.title2)
                 .bold()
 
@@ -110,13 +109,13 @@ struct StartGitFlowSheet: View {
                     .font(.subheadline)
 
                 HStack(spacing: 0) {
-                    Text(configuration.normalized().prefix(for: kind))
+                    Text(topic.prefix)
                         .foregroundStyle(.secondary)
                         .padding(.leading, 8)
 
                     TextField("branch-name", text: $topicName)
                         .focused($isTopicNameFocused)
-                        .accessibilityLabel("\(kind.displayName) branch name")
+                        .accessibilityLabel("\(topic.name) branch name")
                         .accessibilityHint("The configured prefix is added automatically.")
                         .textFieldStyle(.plain)
                         .padding(.vertical, 6)
@@ -129,13 +128,13 @@ struct StartGitFlowSheet: View {
                         .stroke(.separator)
                 }
 
-                Text("Starting point: \(configuration.baseBranch(for: kind))")
+                Text("Starting point: \(configuration.startBranch(for: topic))")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
             }
 
             VStack(alignment: .leading, spacing: 6) {
-                Text("Start new flow:")
+                Text("Start in:")
                     .font(.subheadline)
 
                 Picker("", selection: $destination) {
@@ -221,7 +220,7 @@ struct StartGitFlowSheet: View {
                 .disabled(isStarting)
                 if isStarting { ProgressView().controlSize(.small) }
 
-                Button(isStarting ? "Starting…" : "Start \(kind.displayName)") {
+                Button(isStarting ? "Starting…" : "Start \(topic.name)") {
                     guard let plan, !isStarting else { return }
                     isStarting = true
                     errorMessage = nil

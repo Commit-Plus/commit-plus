@@ -35,9 +35,9 @@ enum GitFlowStartError: LocalizedError, Equatable {
     var errorDescription: String? {
         switch self {
         case .dirtyWorkingTree:
-            return "Commit, stash, or discard the current changes before starting Git Flow."
+            return "Commit, stash, or discard the current changes before starting a topic."
         case .unfinishedOperation:
-            return "Finish or abort the current Git operation before starting Git Flow."
+            return "Finish or abort the current Git operation before starting a topic."
         case .missingBaseBranch(let branch):
             return "The starting branch '\(branch)' does not exist."
         case .branchAlreadyExists(let branch):
@@ -55,7 +55,7 @@ enum GitFlowStartError: LocalizedError, Equatable {
         case .partialWorktreeCreation(let message):
             return message
         case .pendingFinishRecovery:
-            return "Resume or abort the pending Git Flow finish before starting another flow."
+            return "Resume or abort the pending finish before starting another topic."
         case .invalidRecoveryState(let message):
             return message
         }
@@ -75,13 +75,15 @@ enum GitFlowFinishError: LocalizedError, Equatable {
     case invalidRecoveryState(String)
     case sourceRefMoved(String)
     case targetRefMoved(String)
+    case nothingToFinish(source: String, target: String)
+    case unresolvedChanges
 
     var errorDescription: String? {
         switch self {
         case .dirtyWorkingTree:
-            return "Commit, stash, or discard the current changes before finishing Git Flow."
+            return "Commit, stash, or discard the current changes before finishing a topic."
         case .unfinishedOperation:
-            return "Finish or abort the current Git operation before finishing Git Flow."
+            return "Finish or abort the current Git operation before finishing a topic."
         case .currentBranchChanged(let expected):
             return "Check out '\(expected)' again before finishing it."
         case .missingTargetBranch(let branch):
@@ -93,33 +95,37 @@ enum GitFlowFinishError: LocalizedError, Equatable {
         case .invalidTagName(let tag):
             return "'\(tag)' is not a valid Git tag name."
         case .missingCheckpoint:
-            return "There is no Git Flow finish operation to resume."
+            return "There is no finish operation to resume."
         case .pendingFinishRecovery:
-            return "Resume or abort the pending Git Flow finish before starting another finish."
+            return "Resume or abort the pending finish before starting another finish."
         case .invalidRecoveryState(let message):
             return message
         case .sourceRefMoved(let branch):
             return "The source branch '\(branch)' moved after this finish started. Commit+ left the recovery checkpoint unchanged."
         case .targetRefMoved(let branch):
             return "The target branch '\(branch)' moved after this finish started. Commit+ did not reset it."
+        case .nothingToFinish(let source, let target):
+            return "'\(source)' has no changes that are not already in '\(target)'. There is nothing to finish."
+        case .unresolvedChanges:
+            return "Resolve the conflicts and stage every change in File Status before resuming."
         }
     }
 }
 
-enum GitFlowDevelopBranchCreationError: LocalizedError, Equatable {
+enum GitFlowBaseBranchCreationError: LocalizedError, Equatable {
     case emptyBranchName
-    case missingMainBranch(String)
+    case missingStartingPoint(String)
     case branchAlreadyExists(String)
     case invalidBranchName(String)
 
     var errorDescription: String? {
         switch self {
         case .emptyBranchName:
-            return "Enter a name for the Develop branch."
-        case .missingMainBranch(let branch):
-            return "The selected Main branch '\(branch)' does not exist."
+            return "Enter a name for the base branch."
+        case .missingStartingPoint(let branch):
+            return "The starting branch '\(branch)' does not exist."
         case .branchAlreadyExists(let branch):
-            return "The branch '\(branch)' already exists. Select it from the Develop branch menu."
+            return "The branch '\(branch)' already exists. Select it from the branch menu."
         case .invalidBranchName(let branch):
             return "'\(branch)' is not a valid Git branch name."
         }
@@ -129,36 +135,25 @@ enum GitFlowDevelopBranchCreationError: LocalizedError, Equatable {
 struct GitFlowService {
     private let recoveryStore = GitFlowRecoveryStore()
 
-    func createDevelopBranch(
-        name: String,
-        startingPoint: String,
-        in repositoryURL: URL
-    ) async throws -> String {
-        try await createDevelopBranch(
-            GitFlowDevelopBranchRequest(name: name, startingPoint: startingPoint),
-            in: repositoryURL
-        )
-    }
-
-    func createDevelopBranch(
-        _ request: GitFlowDevelopBranchRequest,
+    func createBaseBranch(
+        _ request: GitFlowBaseBranchRequest,
         in repositoryURL: URL
     ) async throws -> String {
         let branchName = request.name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !branchName.isEmpty else {
-            throw GitFlowDevelopBranchCreationError.emptyBranchName
+            throw GitFlowBaseBranchCreationError.emptyBranchName
         }
 
         let git = GitStatusService.shared
         let branches = await git.localBranches(in: repositoryURL)
         guard branches.contains(request.startingPoint) else {
-            throw GitFlowDevelopBranchCreationError.missingMainBranch(request.startingPoint)
+            throw GitFlowBaseBranchCreationError.missingStartingPoint(request.startingPoint)
         }
         guard !branches.contains(branchName) else {
-            throw GitFlowDevelopBranchCreationError.branchAlreadyExists(branchName)
+            throw GitFlowBaseBranchCreationError.branchAlreadyExists(branchName)
         }
         guard await git.isValidBranchName(branchName, in: repositoryURL) else {
-            throw GitFlowDevelopBranchCreationError.invalidBranchName(branchName)
+            throw GitFlowBaseBranchCreationError.invalidBranchName(branchName)
         }
 
         _ = try await git.createBranch(
@@ -376,159 +371,408 @@ struct GitFlowService {
             throw validationError
         }
 
-        let support = GitBranchUndoSupport()
-        let sourceTip = try await support.tip(of: plan.sourceBranch, in: repositoryURL)
-        if plan.strategy == .rebaseFastForward, !plan.kind.requiresReleaseTag {
-            return try await finishByRebase(
-                plan,
-                sourceTip: sourceTip,
-                repositoryURL: repositoryURL
-            )
+        let sourceTip = try await GitBranchUndoSupport().tip(of: plan.sourceBranch, in: repositoryURL)
+        if plan.strategy == .squash,
+           await isAncestor(sourceTip, of: plan.firstTargetBranch, in: repositoryURL) {
+            throw GitFlowFinishError.nothingToFinish(source: plan.sourceBranch, target: plan.firstTargetBranch)
         }
-        var checkpoint = GitFlowFinishCheckpoint(
-            plan: plan,
-            sourceTip: sourceTip,
-            targetResults: [],
-            createdTagName: nil,
-            phase: .primaryMerge
-        )
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-
-        checkpoint = try await mergeTarget(at: 0, checkpoint: checkpoint, in: repositoryURL)
-        checkpoint = try await createTagIfNeeded(checkpoint, in: repositoryURL)
-        if plan.secondaryTargetBranch != nil {
-            checkpoint.phase = .secondaryMerge
-            try await recoveryStore.save(checkpoint, in: repositoryURL)
-            checkpoint = try await mergeTarget(at: 1, checkpoint: checkpoint, in: repositoryURL)
-        }
-
-        var didDelete = false
-        var deletionWarning: String?
-        if plan.deleteSourceBranch && !plan.removeWorktree {
-            do {
-                _ = try await git.deleteBranch(name: plan.sourceBranch, force: false, in: repositoryURL)
-                didDelete = true
-            } catch {
-                deletionWarning = "The merge completed, but Commit+ could not delete '\(plan.sourceBranch)': \(error.localizedDescription)"
-            }
-        }
-        try await recoveryStore.clear(in: repositoryURL)
-
-        return GitFlowFinishResult(
-            plan: plan,
-            sourceTip: sourceTip,
-            targetResults: checkpoint.targetResults,
-            createdTagName: checkpoint.createdTagName,
-            didDeleteSourceBranch: didDelete,
-            deletionWarning: deletionWarning,
-            rewrittenSourceTip: nil
-        )
+        let checkpoint = GitFlowFinishCheckpoint(plan: plan, sourceTip: sourceTip, step: firstStep(for: plan))
+        return try await run(checkpoint, in: repositoryURL)
     }
 
     func resumeFinish(in repositoryURL: URL) async throws -> GitFlowFinishResult {
-        var checkpoint: GitFlowFinishCheckpoint
-        switch await recoveryStore.loadResult(in: repositoryURL) {
-        case .none:
-            throw GitFlowFinishError.missingCheckpoint
-        case .value(let value):
-            checkpoint = value
-        case .invalid(let issue):
-            throw GitFlowFinishError.invalidRecoveryState(issue.message)
+        var checkpoint = try await pendingCheckpoint(in: repositoryURL)
+        if checkpoint.currentTargetBranch != nil {
+            switch checkpoint.step {
+            case .merge:
+                checkpoint = try await completeInterruptedMerge(checkpoint, in: repositoryURL)
+            case .squash:
+                checkpoint = try await completeInterruptedSquash(checkpoint, in: repositoryURL)
+            case .rebase:
+                checkpoint = try await completeInterruptedRebase(checkpoint, in: repositoryURL)
+            case .fastForward:
+                checkpoint = try await fastForwardTarget(checkpoint, in: repositoryURL)
+            }
         }
-        let git = GitStatusService.shared
-        if checkpoint.phase == .topicRebase || checkpoint.phase == .topicFastForward {
-            return try await resumeRebaseFinish(checkpoint, in: repositoryURL)
-        }
-        if await git.isMergeInProgress(in: repositoryURL) {
-            _ = try await git.runGit(arguments: ["merge", "--continue"], in: repositoryURL)
-        } else if await git.dirtyCount(in: repositoryURL) != 0 {
-            throw GitFlowFinishError.dirtyWorkingTree
-        }
+        return try await run(checkpoint, in: repositoryURL)
+    }
 
-        switch checkpoint.phase {
-        case .primaryMerge:
-            checkpoint = try await recordCurrentMergeIfNeeded(at: 0, checkpoint: checkpoint, in: repositoryURL)
+    /// Integrates the remaining targets in order, tags the first one, then cleans up.
+    private func run(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishResult {
+        var checkpoint = checkpoint
+        while true {
             checkpoint = try await createTagIfNeeded(checkpoint, in: repositoryURL)
-            if checkpoint.plan.secondaryTargetBranch != nil {
-                checkpoint.phase = .secondaryMerge
-                try await recoveryStore.save(checkpoint, in: repositoryURL)
-                checkpoint = try await mergeTarget(at: 1, checkpoint: checkpoint, in: repositoryURL)
+            guard let target = checkpoint.currentTargetBranch else { break }
+            try await validateTarget(target, for: checkpoint.plan, in: repositoryURL)
+            switch checkpoint.plan.strategy {
+            case .mergeNoFastForward:
+                checkpoint = try await merge(checkpoint, into: target, in: repositoryURL)
+            case .squash:
+                checkpoint = try await squash(checkpoint, into: target, in: repositoryURL)
+            case .rebaseFastForward:
+                checkpoint = try await rebase(checkpoint, onto: target, in: repositoryURL)
             }
-        case .secondaryMerge:
-            checkpoint = try await recordCurrentMergeIfNeeded(at: 1, checkpoint: checkpoint, in: repositoryURL)
-        case .topicRebase, .topicFastForward:
-            preconditionFailure("Rebase checkpoints are handled before merge recovery.")
         }
 
-        var didDelete = false
-        var deletionWarning: String?
-        if checkpoint.plan.deleteSourceBranch && !checkpoint.plan.removeWorktree {
-            do {
-                _ = try await git.deleteBranch(name: checkpoint.plan.sourceBranch, force: false, in: repositoryURL)
-                didDelete = true
-            } catch {
-                deletionWarning = "The merge completed, but Commit+ could not delete '\(checkpoint.plan.sourceBranch)': \(error.localizedDescription)"
-            }
-        }
+        let deletion = await deleteSourceIfRequested(checkpoint, in: repositoryURL)
         try await recoveryStore.clear(in: repositoryURL)
-
         return GitFlowFinishResult(
             plan: checkpoint.plan,
             sourceTip: checkpoint.sourceTip,
             targetResults: checkpoint.targetResults,
             createdTagName: checkpoint.createdTagName,
-            didDeleteSourceBranch: didDelete,
-            deletionWarning: deletionWarning,
-            rewrittenSourceTip: nil
+            didDeleteSourceBranch: deletion.didDelete,
+            deletionWarning: deletion.warning,
+            rewrittenSourceTip: checkpoint.rewrittenSourceTip
         )
     }
 
-    func abortFinish(in repositoryURL: URL) async throws {
-        let checkpoint: GitFlowFinishCheckpoint
+    private func firstStep(for plan: GitFlowFinishPlan) -> GitFlowFinishCheckpoint.Step {
+        switch plan.strategy {
+        case .mergeNoFastForward: .merge
+        case .squash: .squash
+        case .rebaseFastForward: .rebase
+        }
+    }
+
+    private func pendingCheckpoint(in repositoryURL: URL) async throws -> GitFlowFinishCheckpoint {
         switch await recoveryStore.loadResult(in: repositoryURL) {
         case .none:
             throw GitFlowFinishError.missingCheckpoint
-        case .value(let value):
-            checkpoint = value
+        case .value(let checkpoint):
+            return checkpoint
         case .invalid(let issue):
             throw GitFlowFinishError.invalidRecoveryState(issue.message)
         }
+    }
+
+    // MARK: - Abort
+
+    /// Checks every ref before changing anything, so a refused abort leaves the repository as it was.
+    func abortFinish(in repositoryURL: URL) async throws {
+        let checkpoint = try await pendingCheckpoint(in: repositoryURL)
+        let plan = checkpoint.plan
         let git = GitStatusService.shared
-        if checkpoint.phase == .topicRebase || checkpoint.phase == .topicFastForward {
-            try await abortRebaseFinish(checkpoint, in: repositoryURL)
-            return
-        }
-        if await git.isMergeInProgress(in: repositoryURL) {
-            try await git.abortMerge(in: repositoryURL)
-        }
         let support = GitBranchUndoSupport()
-        let actualSourceTip = try await support.tip(of: checkpoint.plan.sourceBranch, in: repositoryURL)
-        guard actualSourceTip == checkpoint.sourceTip else {
-            throw GitFlowFinishError.sourceRefMoved(checkpoint.plan.sourceBranch)
+
+        let isRebasing = await git.isRebaseInProgress(in: repositoryURL)
+        let isMerging = await git.isMergeInProgress(in: repositoryURL)
+        // Git does not record a squash in progress, so its changes are only recognized on the target.
+        var isSquashing = false
+        if checkpoint.step == .squash, let target = checkpoint.currentTargetBranch {
+            isSquashing = await git.currentBranch(in: repositoryURL) == target
+        }
+        if !isRebasing, !isMerging, !isSquashing, await git.dirtyCount(in: repositoryURL) != 0 {
+            throw GitFlowFinishError.dirtyWorkingTree
+        }
+
+        let actualSourceTip = try await support.tip(of: plan.sourceBranch, in: repositoryURL)
+        // An interrupted rebase may have moved the branch before Commit+ could record its new tip.
+        guard actualSourceTip == checkpoint.sourceTip
+            || actualSourceTip == checkpoint.rewrittenSourceTip
+            || checkpoint.step == .rebase else {
+            throw GitFlowFinishError.sourceRefMoved(plan.sourceBranch)
+        }
+        if let target = checkpoint.currentTargetBranch, let expectedTip = checkpoint.targetTipBeforeIntegration {
+            guard try await support.tip(of: target, in: repositoryURL) == expectedTip else {
+                throw GitFlowFinishError.targetRefMoved(target)
+            }
         }
         for target in checkpoint.targetResults {
-            let actualTip = try await support.tip(of: target.branch, in: repositoryURL)
-            guard actualTip == target.tipAfterMerge else {
+            guard try await support.tip(of: target.branch, in: repositoryURL) == target.tipAfterMerge else {
                 throw GitFlowFinishError.targetRefMoved(target.branch)
             }
         }
         if let tagName = checkpoint.createdTagName {
-            let actualTagTarget = try await support.tip(of: "\(tagName)^{commit}", in: repositoryURL)
-            guard actualTagTarget == checkpoint.targetResults.first?.tipAfterMerge else {
+            guard try await support.tip(of: "\(tagName)^{commit}", in: repositoryURL)
+                == checkpoint.targetResults.first?.tipAfterMerge else {
                 throw GitFlowFinishError.targetRefMoved("tag \(tagName)")
             }
+        }
+
+        if isRebasing {
+            _ = try await git.runGit(arguments: ["rebase", "--abort"], in: repositoryURL)
+        } else if isMerging {
+            try await git.abortMerge(in: repositoryURL)
+        } else if isSquashing {
+            _ = try await git.runGit(arguments: ["reset", "--hard", "HEAD"], in: repositoryURL)
+        }
+        if let tagName = checkpoint.createdTagName {
             try await git.deleteTag(name: tagName, in: repositoryURL)
         }
         for target in checkpoint.targetResults.reversed() {
             _ = try await git.runGit(arguments: ["checkout", target.branch], in: repositoryURL)
             _ = try await git.runGit(arguments: ["reset", "--hard", target.tipBeforeMerge], in: repositoryURL)
         }
-        _ = try await git.runGit(arguments: ["checkout", checkpoint.plan.sourceBranch], in: repositoryURL)
+        _ = try await git.runGit(arguments: ["checkout", plan.sourceBranch], in: repositoryURL)
+        if try await support.tip(of: plan.sourceBranch, in: repositoryURL) != checkpoint.sourceTip {
+            _ = try await git.runGit(arguments: ["reset", "--hard", checkpoint.sourceTip], in: repositoryURL)
+        }
         try await recoveryStore.clear(in: repositoryURL)
     }
 
-    private func mergeMessage(for plan: GitFlowFinishPlan) -> String {
-        "Finish \(plan.kind.displayName.lowercased()) '\(plan.sourceBranch)'"
+    // MARK: - Integration steps
+
+    /// Checks out the target and records its tip, so an interrupted step can be recognized later.
+    private func begin(
+        _ step: GitFlowFinishCheckpoint.Step,
+        _ checkpoint: GitFlowFinishCheckpoint,
+        into target: String,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        var checkpoint = checkpoint
+        let support = GitBranchUndoSupport()
+        guard try await support.tip(of: checkpoint.plan.sourceBranch, in: repositoryURL) == checkpoint.sourceTip else {
+            throw GitFlowFinishError.sourceRefMoved(checkpoint.plan.sourceBranch)
+        }
+        checkpoint.step = step
+        checkpoint.targetTipBeforeIntegration = try await support.tip(of: target, in: repositoryURL)
+        try await recoveryStore.save(checkpoint, in: repositoryURL)
+        if step != .rebase {
+            _ = try await GitStatusService.shared.runGit(arguments: ["checkout", target], in: repositoryURL)
+        }
+        return checkpoint
+    }
+
+    private func record(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        target: String,
+        tipBefore: String,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        var checkpoint = checkpoint
+        let tipAfter = try await GitBranchUndoSupport().tip(of: target, in: repositoryURL)
+        checkpoint.targetResults.append(
+            GitFlowFinishTargetResult(branch: target, tipBeforeMerge: tipBefore, tipAfterMerge: tipAfter)
+        )
+        checkpoint.targetTipBeforeIntegration = nil
+        try await recoveryStore.save(checkpoint, in: repositoryURL)
+        return checkpoint
+    }
+
+    private func merge(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        into target: String,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        let checkpoint = try await begin(.merge, checkpoint, into: target, in: repositoryURL)
+        let plan = checkpoint.plan
+        _ = try await GitStatusService.shared.runGit(
+            arguments: ["merge", "--no-ff", plan.sourceBranch, "-m", plan.finishMessage],
+            in: repositoryURL
+        )
+        return try await record(
+            checkpoint, target: target, tipBefore: checkpoint.targetTipBeforeIntegration ?? "", in: repositoryURL
+        )
+    }
+
+    private func completeInterruptedMerge(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        guard let target = checkpoint.currentTargetBranch else { return checkpoint }
+        let git = GitStatusService.shared
+        let support = GitBranchUndoSupport()
+        if await git.isMergeInProgress(in: repositoryURL) {
+            guard await git.currentBranch(in: repositoryURL) == target else {
+                throw GitFlowFinishError.currentBranchChanged(expected: target)
+            }
+            let tipBefore = try await support.tip(of: target, in: repositoryURL)
+            if let expectedTip = checkpoint.targetTipBeforeIntegration, expectedTip != tipBefore {
+                throw GitFlowFinishError.targetRefMoved(target)
+            }
+            // Without an editor: the app has no terminal for `git merge --continue` to open one in.
+            _ = try await git.runGit(arguments: ["commit", "--no-edit"], in: repositoryURL)
+            return try await record(checkpoint, target: target, tipBefore: tipBefore, in: repositoryURL)
+        }
+        guard await git.dirtyCount(in: repositoryURL) == 0 else {
+            throw GitFlowFinishError.dirtyWorkingTree
+        }
+        let currentTip = try await support.tip(of: target, in: repositoryURL)
+        if currentTip == checkpoint.targetTipBeforeIntegration {
+            return checkpoint
+        }
+        // The merge was committed outside Resume.
+        let parents = try await parents(of: currentTip, in: repositoryURL)
+        if parents.count == 2, parents[1] == checkpoint.sourceTip,
+           checkpoint.targetTipBeforeIntegration == nil || parents[0] == checkpoint.targetTipBeforeIntegration {
+            return try await record(checkpoint, target: target, tipBefore: parents[0], in: repositoryURL)
+        }
+        // Schema 1 did not record the tip; the merge had not started if there is no merge commit.
+        guard checkpoint.targetTipBeforeIntegration == nil else {
+            throw GitFlowFinishError.targetRefMoved(target)
+        }
+        return checkpoint
+    }
+
+    private func squash(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        into target: String,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        let git = GitStatusService.shared
+        let checkpoint = try await begin(.squash, checkpoint, into: target, in: repositoryURL)
+        let plan = checkpoint.plan
+        // `--ff` overrides `merge.ff` settings that Git refuses to combine with `--squash`.
+        _ = try await git.runGit(arguments: ["merge", "--squash", "--ff", plan.sourceBranch], in: repositoryURL)
+        guard try await hasStagedChanges(in: repositoryURL) else {
+            _ = try await git.runGit(arguments: ["checkout", plan.sourceBranch], in: repositoryURL)
+            try await recoveryStore.clear(in: repositoryURL)
+            throw GitFlowFinishError.nothingToFinish(source: plan.sourceBranch, target: target)
+        }
+        return try await commitSquash(checkpoint, target: target, in: repositoryURL)
+    }
+
+    private func commitSquash(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        target: String,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        _ = try await GitStatusService.shared.runGit(
+            arguments: ["commit", "-m", checkpoint.plan.squashMessage],
+            in: repositoryURL
+        )
+        return try await record(
+            checkpoint, target: target, tipBefore: checkpoint.targetTipBeforeIntegration ?? "", in: repositoryURL
+        )
+    }
+
+    private func completeInterruptedSquash(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        guard let target = checkpoint.currentTargetBranch,
+              let tipBefore = checkpoint.targetTipBeforeIntegration else { return checkpoint }
+        let git = GitStatusService.shared
+        let currentTip = try await GitBranchUndoSupport().tip(of: target, in: repositoryURL)
+        if currentTip != tipBefore {
+            // The squash was committed in File Status instead of with Resume.
+            guard try await parents(of: currentTip, in: repositoryURL) == [tipBefore] else {
+                throw GitFlowFinishError.targetRefMoved(target)
+            }
+            guard await git.dirtyCount(in: repositoryURL) == 0 else {
+                throw GitFlowFinishError.dirtyWorkingTree
+            }
+            return try await record(checkpoint, target: target, tipBefore: tipBefore, in: repositoryURL)
+        }
+        guard await git.dirtyCount(in: repositoryURL) != 0 else {
+            return checkpoint
+        }
+        guard await git.currentBranch(in: repositoryURL) == target else {
+            throw GitFlowFinishError.currentBranchChanged(expected: target)
+        }
+        let unstaged = try await git.runGit(arguments: ["diff", "--name-only"], in: repositoryURL)
+        guard unstaged.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+              try await hasStagedChanges(in: repositoryURL) else {
+            throw GitFlowFinishError.unresolvedChanges
+        }
+        return try await commitSquash(checkpoint, target: target, in: repositoryURL)
+    }
+
+    private func rebase(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        onto target: String,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        var checkpoint = try await begin(.rebase, checkpoint, into: target, in: repositoryURL)
+        // A finish resumed after the rebase was aborted elsewhere may start on another branch.
+        _ = try await GitStatusService.shared.runGit(
+            arguments: ["rebase", target, checkpoint.plan.sourceBranch],
+            in: repositoryURL
+        )
+        checkpoint = try await recordRebase(checkpoint, in: repositoryURL)
+        return try await fastForwardTarget(checkpoint, in: repositoryURL)
+    }
+
+    private func completeInterruptedRebase(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        let git = GitStatusService.shared
+        if await git.isRebaseInProgress(in: repositoryURL) {
+            _ = try await git.runGit(
+                arguments: ["-c", "core.editor=true", "rebase", "--continue"],
+                in: repositoryURL
+            )
+        } else if await git.dirtyCount(in: repositoryURL) != 0 {
+            throw GitFlowFinishError.dirtyWorkingTree
+        } else if try await GitBranchUndoSupport().tip(of: checkpoint.plan.sourceBranch, in: repositoryURL)
+            == checkpoint.sourceTip {
+            // The rebase never ran or was aborted elsewhere; run it again.
+            return checkpoint
+        }
+        return try await fastForwardTarget(
+            try await recordRebase(checkpoint, in: repositoryURL),
+            in: repositoryURL
+        )
+    }
+
+    private func recordRebase(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        var checkpoint = checkpoint
+        checkpoint.rewrittenSourceTip = try await GitBranchUndoSupport().tip(
+            of: checkpoint.plan.sourceBranch,
+            in: repositoryURL
+        )
+        checkpoint.step = .fastForward
+        try await recoveryStore.save(checkpoint, in: repositoryURL)
+        return checkpoint
+    }
+
+    private func fastForwardTarget(
+        _ checkpoint: GitFlowFinishCheckpoint,
+        in repositoryURL: URL
+    ) async throws -> GitFlowFinishCheckpoint {
+        let git = GitStatusService.shared
+        let support = GitBranchUndoSupport()
+        guard let target = checkpoint.currentTargetBranch,
+              let tipBefore = checkpoint.targetTipBeforeIntegration,
+              let rewrittenSourceTip = checkpoint.rewrittenSourceTip else {
+            throw GitFlowFinishError.missingCheckpoint
+        }
+        try await validateTarget(target, for: checkpoint.plan, in: repositoryURL)
+        guard try await support.tip(of: checkpoint.plan.sourceBranch, in: repositoryURL) == rewrittenSourceTip else {
+            throw GitFlowFinishError.sourceRefMoved(checkpoint.plan.sourceBranch)
+        }
+        let currentTip = try await support.tip(of: target, in: repositoryURL)
+        guard currentTip == tipBefore || currentTip == rewrittenSourceTip else {
+            throw GitFlowFinishError.targetRefMoved(target)
+        }
+        _ = try await git.runGit(arguments: ["checkout", target], in: repositoryURL)
+        _ = try await git.runGit(
+            arguments: ["merge", "--ff-only", checkpoint.plan.sourceBranch],
+            in: repositoryURL
+        )
+        return try await record(checkpoint, target: target, tipBefore: tipBefore, in: repositoryURL)
+    }
+
+    // MARK: - Checks and helpers
+
+    private func isAncestor(_ commit: String, of ref: String, in repositoryURL: URL) async -> Bool {
+        (try? await GitStatusService.shared.runGit(
+            arguments: ["merge-base", "--is-ancestor", commit, ref],
+            in: repositoryURL
+        )) != nil
+    }
+
+    private func parents(of commit: String, in repositoryURL: URL) async throws -> [String] {
+        try await GitStatusService.shared.runGit(
+            arguments: ["rev-list", "--parents", "-n", "1", commit],
+            in: repositoryURL
+        ).split(whereSeparator: \.isWhitespace).dropFirst().map(String.init)
+    }
+
+    private func hasStagedChanges(in repositoryURL: URL) async throws -> Bool {
+        let staged = try await GitStatusService.shared.runGit(
+            arguments: ["diff", "--cached", "--name-only"],
+            in: repositoryURL
+        )
+        return !staged.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     private func validateTargets(for plan: GitFlowFinishPlan, in repositoryURL: URL) async throws {
@@ -542,58 +786,6 @@ struct GitFlowService {
                 throw GitFlowFinishError.targetCheckedOutInWorktree(branch)
             }
         }
-    }
-
-    private func mergeTarget(
-        at index: Int,
-        checkpoint: GitFlowFinishCheckpoint,
-        in repositoryURL: URL
-    ) async throws -> GitFlowFinishCheckpoint {
-        var checkpoint = checkpoint
-        let plan = checkpoint.plan
-        let branch = plan.targetBranches[index]
-        try await validateTarget(branch, for: plan, in: repositoryURL)
-        let support = GitBranchUndoSupport()
-        let actualSourceTip = try await support.tip(of: plan.sourceBranch, in: repositoryURL)
-        guard actualSourceTip == checkpoint.sourceTip else {
-            throw GitFlowFinishError.sourceRefMoved(plan.sourceBranch)
-        }
-        let oldTip = try await support.tip(of: branch, in: repositoryURL)
-        _ = try await GitStatusService.shared.runGit(arguments: ["checkout", branch], in: repositoryURL)
-        let checkedOutTip = try await support.tip(of: branch, in: repositoryURL)
-        guard checkedOutTip == oldTip else {
-            throw GitFlowFinishError.targetRefMoved(branch)
-        }
-        checkpoint.phase = index == 0 ? .primaryMerge : .secondaryMerge
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-        _ = try await GitStatusService.shared.runGit(
-            arguments: ["merge", "--no-ff", plan.sourceBranch, "-m", mergeMessage(for: plan)],
-            in: repositoryURL
-        )
-        let newTip = try await support.tip(of: branch, in: repositoryURL)
-        checkpoint.targetResults.append(
-            GitFlowFinishTargetResult(branch: branch, tipBeforeMerge: oldTip, tipAfterMerge: newTip)
-        )
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-        return checkpoint
-    }
-
-    private func recordCurrentMergeIfNeeded(
-        at index: Int,
-        checkpoint: GitFlowFinishCheckpoint,
-        in repositoryURL: URL
-    ) async throws -> GitFlowFinishCheckpoint {
-        var checkpoint = checkpoint
-        guard checkpoint.targetResults.count == index else { return checkpoint }
-        let branch = checkpoint.plan.targetBranches[index]
-        let support = GitBranchUndoSupport()
-        let newTip = try await support.tip(of: branch, in: repositoryURL)
-        let beforeTip = try await support.tip(of: "HEAD^1", in: repositoryURL)
-        checkpoint.targetResults.append(
-            GitFlowFinishTargetResult(branch: branch, tipBeforeMerge: beforeTip, tipAfterMerge: newTip)
-        )
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-        return checkpoint
     }
 
     private func createTagIfNeeded(
@@ -614,7 +806,7 @@ struct GitFlowService {
             name: tagName,
             commit: target.tipAfterMerge,
             annotated: true,
-            message: tagMessage(for: checkpoint.plan.kind, tagName: tagName),
+            message: checkpoint.plan.tagMessage(for: tagName),
             in: repositoryURL
         )
         checkpoint.createdTagName = tagName
@@ -674,165 +866,32 @@ struct GitFlowService {
         return nil
     }
 
-    private func finishByRebase(
-        _ plan: GitFlowFinishPlan,
-        sourceTip: String,
-        repositoryURL: URL
-    ) async throws -> GitFlowFinishResult {
-        let support = GitBranchUndoSupport()
-        try await validateTarget(plan.primaryTargetBranch, for: plan, in: repositoryURL)
-        let targetTip = try await support.tip(of: plan.primaryTargetBranch, in: repositoryURL)
-        var checkpoint = GitFlowFinishCheckpoint(
-            plan: plan,
-            sourceTip: sourceTip,
-            targetResults: [],
-            createdTagName: nil,
-            phase: .topicRebase,
-            targetTipBeforeIntegration: targetTip
-        )
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-
-        let currentSourceTip = try await support.tip(of: plan.sourceBranch, in: repositoryURL)
-        guard currentSourceTip == sourceTip else {
-            throw GitFlowFinishError.sourceRefMoved(plan.sourceBranch)
-        }
-        let currentTargetTip = try await support.tip(of: plan.primaryTargetBranch, in: repositoryURL)
-        guard currentTargetTip == targetTip else {
-            throw GitFlowFinishError.targetRefMoved(plan.primaryTargetBranch)
-        }
-        _ = try await GitStatusService.shared.runGit(
-            arguments: ["rebase", plan.primaryTargetBranch],
-            in: repositoryURL
-        )
-        checkpoint.rewrittenSourceTip = try await support.tip(of: plan.sourceBranch, in: repositoryURL)
-        checkpoint.phase = .topicFastForward
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-        return try await completeRebaseFastForward(checkpoint, in: repositoryURL)
-    }
-
-    private func resumeRebaseFinish(
-        _ savedCheckpoint: GitFlowFinishCheckpoint,
-        in repositoryURL: URL
-    ) async throws -> GitFlowFinishResult {
-        var checkpoint = savedCheckpoint
-        let git = GitStatusService.shared
-        let support = GitBranchUndoSupport()
-
-        if checkpoint.phase == .topicRebase {
-            if await git.isRebaseInProgress(in: repositoryURL) {
-                _ = try await git.runGit(arguments: ["rebase", "--continue"], in: repositoryURL)
-            } else if await git.dirtyCount(in: repositoryURL) != 0 {
-                throw GitFlowFinishError.dirtyWorkingTree
-            }
-            checkpoint.rewrittenSourceTip = try await support.tip(
-                of: checkpoint.plan.sourceBranch,
-                in: repositoryURL
-            )
-            checkpoint.phase = .topicFastForward
-            try await recoveryStore.save(checkpoint, in: repositoryURL)
-        }
-        return try await completeRebaseFastForward(checkpoint, in: repositoryURL)
-    }
-
-    private func completeRebaseFastForward(
-        _ savedCheckpoint: GitFlowFinishCheckpoint,
-        in repositoryURL: URL
-    ) async throws -> GitFlowFinishResult {
-        var checkpoint = savedCheckpoint
-        let git = GitStatusService.shared
-        let support = GitBranchUndoSupport()
-        guard let targetTipBefore = checkpoint.targetTipBeforeIntegration,
-              let rewrittenSourceTip = checkpoint.rewrittenSourceTip else {
-            throw GitFlowFinishError.missingCheckpoint
-        }
-        try await validateTarget(
-            checkpoint.plan.primaryTargetBranch,
-            for: checkpoint.plan,
-            in: repositoryURL
-        )
-        let actualSourceTip = try await support.tip(of: checkpoint.plan.sourceBranch, in: repositoryURL)
-        guard actualSourceTip == rewrittenSourceTip else {
-            throw GitFlowFinishError.currentBranchChanged(expected: checkpoint.plan.sourceBranch)
-        }
-        let actualTargetTip = try await support.tip(of: checkpoint.plan.primaryTargetBranch, in: repositoryURL)
-        guard actualTargetTip == targetTipBefore else {
-            throw GitFlowFinishError.currentBranchChanged(expected: checkpoint.plan.primaryTargetBranch)
-        }
-
-        _ = try await git.runGit(arguments: ["checkout", checkpoint.plan.primaryTargetBranch], in: repositoryURL)
-        _ = try await git.runGit(
-            arguments: ["merge", "--ff-only", checkpoint.plan.sourceBranch],
-            in: repositoryURL
-        )
-        let targetTipAfter = try await support.tip(of: checkpoint.plan.primaryTargetBranch, in: repositoryURL)
-        checkpoint.targetResults = [
-            GitFlowFinishTargetResult(
-                branch: checkpoint.plan.primaryTargetBranch,
-                tipBeforeMerge: targetTipBefore,
-                tipAfterMerge: targetTipAfter
-            )
-        ]
-        try await recoveryStore.save(checkpoint, in: repositoryURL)
-
-        let deletion = await deleteSourceIfRequested(checkpoint.plan, in: repositoryURL)
-        try await recoveryStore.clear(in: repositoryURL)
-        return GitFlowFinishResult(
-            plan: checkpoint.plan,
-            sourceTip: checkpoint.sourceTip,
-            targetResults: checkpoint.targetResults,
-            createdTagName: nil,
-            didDeleteSourceBranch: deletion.didDelete,
-            deletionWarning: deletion.warning,
-            rewrittenSourceTip: rewrittenSourceTip
-        )
-    }
-
-    private func abortRebaseFinish(
+    private func deleteSourceIfRequested(
         _ checkpoint: GitFlowFinishCheckpoint,
         in repositoryURL: URL
-    ) async throws {
-        let git = GitStatusService.shared
-        let support = GitBranchUndoSupport()
-        if await git.isRebaseInProgress(in: repositoryURL) {
-            _ = try await git.runGit(arguments: ["rebase", "--abort"], in: repositoryURL)
-        } else {
-            if let targetTipBefore = checkpoint.targetTipBeforeIntegration {
-                let actualTargetTip = try await support.tip(of: checkpoint.plan.primaryTargetBranch, in: repositoryURL)
-                guard actualTargetTip == targetTipBefore else {
-                    throw GitError.commandFailed("Cannot abort because the target branch moved.")
-                }
-            }
-            _ = try await git.runGit(arguments: ["checkout", checkpoint.plan.sourceBranch], in: repositoryURL)
-            _ = try await git.runGit(arguments: ["reset", "--hard", checkpoint.sourceTip], in: repositoryURL)
-        }
-        let restoredSourceTip = try await support.tip(of: checkpoint.plan.sourceBranch, in: repositoryURL)
-        guard restoredSourceTip == checkpoint.sourceTip else {
-            throw GitError.commandFailed("Cannot abort because the source branch could not be restored.")
-        }
-        try await recoveryStore.clear(in: repositoryURL)
-    }
-
-    private func deleteSourceIfRequested(
-        _ plan: GitFlowFinishPlan,
-        in repositoryURL: URL
     ) async -> (didDelete: Bool, warning: String?) {
+        let plan = checkpoint.plan
         guard plan.deleteSourceBranch && !plan.removeWorktree else { return (false, nil) }
         do {
-            _ = try await GitStatusService.shared.deleteBranch(
-                name: plan.sourceBranch,
-                force: false,
-                in: repositoryURL
-            )
+            let git = GitStatusService.shared
+            let integratedTip = checkpoint.rewrittenSourceTip ?? checkpoint.sourceTip
+            guard try await GitBranchUndoSupport().tip(of: plan.sourceBranch, in: repositoryURL) == integratedTip else {
+                throw GitFlowFinishError.sourceRefMoved(plan.sourceBranch)
+            }
+            if plan.strategy == .squash {
+                // Git does not consider a squashed branch merged, so delete exactly the squashed tip.
+                _ = try await git.deleteValidatedMergedBranch(
+                    name: plan.sourceBranch, expectedTip: integratedTip, in: repositoryURL
+                )
+            } else {
+                _ = try await git.deleteBranch(name: plan.sourceBranch, force: false, in: repositoryURL)
+            }
             return (true, nil)
         } catch {
             return (
                 false,
-                "The integration completed, but Commit+ could not delete '\(plan.sourceBranch)': \(error.localizedDescription)"
+                "The finish completed, but Commit+ could not delete '\(plan.sourceBranch)': \(error.localizedDescription)"
             )
         }
-    }
-
-    private func tagMessage(for kind: GitFlowTopicKind, tagName: String) -> String {
-        "\(kind == .hotfix ? "Hotfix" : "Release") \(tagName)"
     }
 }

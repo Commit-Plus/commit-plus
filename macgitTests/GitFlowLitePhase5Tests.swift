@@ -25,9 +25,9 @@ final class GitFlowLitePhase5Tests: XCTestCase {
         let configurationData = Data(#"{"isEnabled":true,"mainBranch":"main","developBranch":"develop"}"#.utf8)
         let configuration = try JSONDecoder().decode(GitFlowConfiguration.self, from: configurationData)
 
-        XCTAssertEqual(configuration.topicFinishStrategy, .mergeNoFastForward)
-        XCTAssertTrue(configuration.createReleaseTagOnFinish)
-        XCTAssertTrue(configuration.createHotfixTagOnFinish)
+        XCTAssertEqual(configuration.topicType(.feature)?.strategy, .mergeNoFastForward)
+        XCTAssertEqual(configuration.topicType(.release)?.createsTag, true)
+        XCTAssertEqual(configuration.topicType(.hotfix)?.createsTag, true)
 
         let planData = Data(
             #"{"kind":"feature","sourceBranch":"feature/old","primaryTargetBranch":"develop","createTag":false,"deleteSourceBranch":true}"#.utf8
@@ -39,7 +39,7 @@ final class GitFlowLitePhase5Tests: XCTestCase {
             #"{"plan":{"kind":"feature","sourceBranch":"feature/old","primaryTargetBranch":"develop","createTag":false,"deleteSourceBranch":true},"sourceTip":"source","targetResults":[],"phase":"primaryMerge"}"#.utf8
         )
         let checkpoint = try JSONDecoder().decode(GitFlowFinishCheckpoint.self, from: checkpointData)
-        XCTAssertEqual(checkpoint.phase, .primaryMerge)
+        XCTAssertEqual(checkpoint.step, .merge)
         XCTAssertNil(checkpoint.rewrittenSourceTip)
     }
 
@@ -52,17 +52,17 @@ final class GitFlowLitePhase5Tests: XCTestCase {
         )
 
         let feature = try GitFlowPlanner().finishPlan(
-            kind: .feature,
+            topicID: .feature,
             currentBranch: "feature/linear",
             configuration: configuration
         )
         let release = try GitFlowPlanner().finishPlan(
-            kind: .release,
+            topicID: .release,
             currentBranch: "release/3.0.0",
             configuration: configuration
         )
         let hotfix = try GitFlowPlanner().finishPlan(
-            kind: .hotfix,
+            topicID: .hotfix,
             currentBranch: "hotfix/3.0.1",
             configuration: configuration
         )
@@ -112,7 +112,7 @@ final class GitFlowLitePhase5Tests: XCTestCase {
             XCTFail("Expected rebase conflict")
         } catch {
             let checkpoint = await GitFlowRecoveryStore().checkpoint(in: repositoryURL)
-            XCTAssertEqual(checkpoint?.phase, .topicRebase)
+            XCTAssertEqual(checkpoint?.step, .rebase)
             let rebaseInProgress = await GitStatusService.shared.isRebaseInProgress(in: repositoryURL)
             XCTAssertTrue(rebaseInProgress)
         }
@@ -170,7 +170,7 @@ final class GitFlowLitePhase5Tests: XCTestCase {
             sourceTip: sourceTip,
             targetResults: [],
             createdTagName: nil,
-            phase: .topicFastForward,
+            step: .fastForward,
             rewrittenSourceTip: rewrittenTip,
             targetTipBeforeIntegration: targetTip
         )
@@ -249,9 +249,9 @@ final class GitFlowLitePhase5Tests: XCTestCase {
 
     private func topicPlan(source: String, deleteSource: Bool) -> GitFlowFinishPlan {
         GitFlowFinishPlan(
-            kind: .feature,
+            topicID: .feature,
             sourceBranch: source,
-            targetBranch: "develop",
+            targetBranches: ["develop"],
             deleteSourceBranch: deleteSource,
             strategy: .rebaseFastForward
         )

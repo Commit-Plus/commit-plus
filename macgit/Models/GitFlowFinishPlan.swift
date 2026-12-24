@@ -19,71 +19,79 @@
 import Foundation
 
 final class GitFlowFinishPlan: Identifiable, Codable, Equatable, Sendable {
-    let kind: GitFlowTopicKind
+    let topicID: GitFlowTopicID
+    let topicName: String
     let sourceBranch: String
-    let primaryTargetBranch: String
-    let secondaryTargetBranch: String?
+    /// Integration order.
+    let targetBranches: [String]
     let tagName: String?
     let createTag: Bool
     let deleteSourceBranch: Bool
     let worktreePath: URL?
     let removeWorktree: Bool
     let strategy: GitFlowTopicFinishStrategy
+    /// Message of the squash commit; other strategies ignore it.
+    let commitMessage: String?
 
-    var id: String { "\(kind.rawValue):\(sourceBranch)" }
+    var id: String { "\(topicID.rawValue):\(sourceBranch)" }
 
-    var targetBranch: String { primaryTargetBranch }
+    var firstTargetBranch: String { targetBranches.first ?? "" }
 
-    var targetBranches: [String] {
-        if let secondaryTargetBranch {
-            return [primaryTargetBranch, secondaryTargetBranch]
-        }
-        return [primaryTargetBranch]
+    var finishMessage: String { "Finish \(topicName.lowercased()) '\(sourceBranch)'" }
+
+    var squashMessage: String {
+        let message = commitMessage?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return message.isEmpty ? finishMessage : message
     }
 
+    func tagMessage(for tagName: String) -> String { "\(topicName) \(tagName)" }
+
     init(
-        kind: GitFlowTopicKind,
+        topicID: GitFlowTopicID,
+        topicName: String? = nil,
         sourceBranch: String,
-        targetBranch: String,
-        secondaryTargetBranch: String? = nil,
+        targetBranches: [String],
         tagName: String? = nil,
         createTag: Bool = false,
         deleteSourceBranch: Bool,
         worktreePath: URL? = nil,
         removeWorktree: Bool = false,
-        strategy: GitFlowTopicFinishStrategy = .mergeNoFastForward
+        strategy: GitFlowTopicFinishStrategy = .mergeNoFastForward,
+        commitMessage: String? = nil
     ) {
-        self.worktreePath = worktreePath
-        self.removeWorktree = removeWorktree
-        self.kind = kind
+        self.topicID = topicID
+        self.topicName = topicName ?? topicID.rawValue.capitalized
         self.sourceBranch = sourceBranch
-        self.primaryTargetBranch = targetBranch
-        self.secondaryTargetBranch = secondaryTargetBranch
+        self.targetBranches = targetBranches
         self.tagName = tagName
         self.createTag = createTag
         self.deleteSourceBranch = deleteSourceBranch
-        self.strategy = kind.requiresReleaseTag ? .mergeNoFastForward : strategy
+        self.worktreePath = worktreePath
+        self.removeWorktree = removeWorktree
+        self.strategy = targetBranches.count > 1 ? .mergeNoFastForward : strategy
+        self.commitMessage = commitMessage
     }
 
     static func == (lhs: GitFlowFinishPlan, rhs: GitFlowFinishPlan) -> Bool {
-        lhs.kind == rhs.kind
+        lhs.topicID == rhs.topicID
+            && lhs.topicName == rhs.topicName
             && lhs.sourceBranch == rhs.sourceBranch
-            && lhs.primaryTargetBranch == rhs.primaryTargetBranch
-            && lhs.secondaryTargetBranch == rhs.secondaryTargetBranch
+            && lhs.targetBranches == rhs.targetBranches
             && lhs.tagName == rhs.tagName
             && lhs.createTag == rhs.createTag
             && lhs.deleteSourceBranch == rhs.deleteSourceBranch
             && lhs.worktreePath == rhs.worktreePath
             && lhs.removeWorktree == rhs.removeWorktree
             && lhs.strategy == rhs.strategy
+            && lhs.commitMessage == rhs.commitMessage
     }
 
     func normalizedForExecution() -> GitFlowFinishPlan {
         GitFlowFinishPlan(
-            kind: kind,
+            topicID: topicID,
+            topicName: topicName,
             sourceBranch: sourceBranch,
-            targetBranch: primaryTargetBranch,
-            secondaryTargetBranch: secondaryTargetBranch,
+            targetBranches: targetBranches,
             tagName: createTag
                 ? tagName?.trimmingCharacters(in: .whitespacesAndNewlines)
                 : nil,
@@ -91,31 +99,52 @@ final class GitFlowFinishPlan: Identifiable, Codable, Equatable, Sendable {
             deleteSourceBranch: deleteSourceBranch,
             worktreePath: worktreePath,
             removeWorktree: removeWorktree,
-            strategy: strategy
+            strategy: strategy,
+            commitMessage: strategy == .squash ? squashMessage : nil
         )
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, sourceBranch, primaryTargetBranch, secondaryTargetBranch
-        case tagName, createTag, deleteSourceBranch, strategy, worktreePath, removeWorktree
+        case topicID, topicName, sourceBranch, targetBranches, tagName, createTag
+        case deleteSourceBranch, strategy, worktreePath, removeWorktree, commitMessage
     }
 
-    init(from decoder: Decoder) throws {
+    /// Keys of plans saved in schema 1 checkpoints.
+    private enum LegacyCodingKeys: String, CodingKey {
+        case kind, primaryTargetBranch, secondaryTargetBranch
+    }
+
+    convenience init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        worktreePath = try container.decodeIfPresent(URL.self, forKey: .worktreePath)
-        removeWorktree = try container.decodeIfPresent(Bool.self, forKey: .removeWorktree) ?? false
-        kind = try container.decode(GitFlowTopicKind.self, forKey: .kind)
-        sourceBranch = try container.decode(String.self, forKey: .sourceBranch)
-        primaryTargetBranch = try container.decode(String.self, forKey: .primaryTargetBranch)
-        secondaryTargetBranch = try container.decodeIfPresent(String.self, forKey: .secondaryTargetBranch)
-        tagName = try container.decodeIfPresent(String.self, forKey: .tagName)
-        createTag = try container.decodeIfPresent(Bool.self, forKey: .createTag) ?? false
-        deleteSourceBranch = try container.decodeIfPresent(Bool.self, forKey: .deleteSourceBranch) ?? true
-        let decodedStrategy = try container.decodeIfPresent(
-            GitFlowTopicFinishStrategy.self,
-            forKey: .strategy
-        ) ?? .mergeNoFastForward
-        strategy = kind.requiresReleaseTag ? .mergeNoFastForward : decodedStrategy
+        let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+        let topicID: GitFlowTopicID
+        let targetBranches: [String]
+        if let kind = try legacy.decodeIfPresent(GitFlowTopicID.self, forKey: .kind) {
+            topicID = kind
+            targetBranches = [try legacy.decode(String.self, forKey: .primaryTargetBranch)]
+                + [try legacy.decodeIfPresent(String.self, forKey: .secondaryTargetBranch)].compactMap { $0 }
+        } else {
+            topicID = try container.decode(GitFlowTopicID.self, forKey: .topicID)
+            targetBranches = try container.decode([String].self, forKey: .targetBranches)
+        }
+        guard !targetBranches.isEmpty else {
+            throw DecodingError.dataCorruptedError(
+                forKey: .targetBranches, in: container, debugDescription: "A finish needs a target branch."
+            )
+        }
+        self.init(
+            topicID: topicID,
+            topicName: try container.decodeIfPresent(String.self, forKey: .topicName),
+            sourceBranch: try container.decode(String.self, forKey: .sourceBranch),
+            targetBranches: targetBranches,
+            tagName: try container.decodeIfPresent(String.self, forKey: .tagName),
+            createTag: try container.decodeIfPresent(Bool.self, forKey: .createTag) ?? false,
+            deleteSourceBranch: try container.decodeIfPresent(Bool.self, forKey: .deleteSourceBranch) ?? true,
+            worktreePath: try container.decodeIfPresent(URL.self, forKey: .worktreePath),
+            removeWorktree: try container.decodeIfPresent(Bool.self, forKey: .removeWorktree) ?? false,
+            strategy: try container.decodeIfPresent(GitFlowTopicFinishStrategy.self, forKey: .strategy) ?? .mergeNoFastForward,
+            commitMessage: try container.decodeIfPresent(String.self, forKey: .commitMessage)
+        )
     }
 }
 
@@ -126,14 +155,69 @@ struct GitFlowFinishResult: Equatable {
     let createdTagName: String?
     let didDeleteSourceBranch: Bool
     let deletionWarning: String?
+    /// Set when the finish rebased the topic branch.
     let rewrittenSourceTip: String?
 
-    var targetTipBeforeMerge: String {
-        targetResults.first?.tipBeforeMerge ?? ""
+    /// The commit that was integrated.
+    var finalSourceTip: String { rewrittenSourceTip ?? sourceTip }
+
+    /// Every expectation is checked before the first ref moves, so a refused undo changes nothing.
+    var undoOperation: GitUndoOperation {
+        var operations: [GitUndoOperation] = [
+            .requireCleanWorkingTree,
+            didDeleteSourceBranch
+                ? .requireLocalBranchAbsent(plan.sourceBranch)
+                : .requireLocalBranchTip(name: plan.sourceBranch, expectedTip: finalSourceTip)
+        ]
+        operations += targetResults.map { .requireLocalBranchTip(name: $0.branch, expectedTip: $0.tipAfterMerge) }
+        if let createdTagName, let target = targetResults.first {
+            operations.append(.deleteTag(name: createdTagName, expectedTarget: target.tipAfterMerge))
+        }
+        for target in targetResults.reversed() {
+            operations.append(.checkoutRef(ref: target.branch))
+            operations.append(.resetHead(target: target.tipBeforeMerge, mode: .hard, expectedHead: target.tipAfterMerge))
+        }
+        if didDeleteSourceBranch {
+            operations.append(.createLocalBranch(name: plan.sourceBranch, startPoint: sourceTip, checkout: true))
+        } else {
+            if let rewrittenSourceTip, rewrittenSourceTip != sourceTip {
+                operations.append(.updateLocalBranch(
+                    name: plan.sourceBranch, newTip: sourceTip, expectedTip: rewrittenSourceTip
+                ))
+            }
+            operations.append(.checkoutRef(ref: plan.sourceBranch))
+        }
+        return .sequence(operations)
     }
 
-    var targetTipAfterMerge: String {
-        targetResults.first?.tipAfterMerge ?? ""
+    /// Moves the targets back to the recorded commits instead of integrating again, so commits and
+    /// the tag are the same as before the undo.
+    var redoOperation: GitUndoOperation {
+        var operations: [GitUndoOperation] = [
+            .requireCleanWorkingTree,
+            .requireLocalBranchTip(name: plan.sourceBranch, expectedTip: sourceTip)
+        ]
+        operations += targetResults.map { .requireLocalBranchTip(name: $0.branch, expectedTip: $0.tipBeforeMerge) }
+        if let createdTagName, let target = targetResults.first {
+            operations.append(.createTag(
+                name: createdTagName,
+                commit: target.tipAfterMerge,
+                annotated: true,
+                message: plan.tagMessage(for: createdTagName)
+            ))
+        }
+        for target in targetResults {
+            operations.append(.checkoutRef(ref: target.branch))
+            operations.append(.resetHead(target: target.tipAfterMerge, mode: .hard, expectedHead: target.tipBeforeMerge))
+        }
+        if didDeleteSourceBranch {
+            operations.append(.deleteLocalBranch(name: plan.sourceBranch, force: true, expectedTip: sourceTip))
+        } else if let rewrittenSourceTip, rewrittenSourceTip != sourceTip {
+            operations.append(.updateLocalBranch(
+                name: plan.sourceBranch, newTip: rewrittenSourceTip, expectedTip: sourceTip
+            ))
+        }
+        return .sequence(operations)
     }
 }
 

@@ -24,9 +24,9 @@ struct BranchSheetPresentation: Identifiable {
     var initialBranchName: String? = nil
 }
 
-/// Carries the initial topic name with the kind, so the sheet never reads a stale name from separate state.
+/// Carries the initial topic name with the topic type, so the sheet never reads a stale name from separate state.
 struct GitFlowStartPresentation: Identifiable {
     let id = UUID()
-    let kind: GitFlowTopicKind
+    let topic: GitFlowTopicType
     var initialTopicName: String? = nil
 }

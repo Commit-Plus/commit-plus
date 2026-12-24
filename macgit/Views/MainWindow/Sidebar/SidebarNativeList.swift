@@ -607,7 +607,7 @@ struct SidebarNativeList: NSViewRepresentable {
             button.isHidden = value.accessory.isEmpty
             button.toolTip = value.accessoryLabel
             button.setAccessibilityLabel(value.accessoryLabel)
-            setAccessibilityLabel([value.title, value.subtitle, value.gitFlowRole?.rawValue ?? "", value.badgeToolTip.isEmpty ? value.badge : value.badgeToolTip, value.merged ? "Merged" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
+            setAccessibilityLabel([value.title, value.subtitle, value.gitFlowRole?.label ?? "", value.badgeToolTip.isEmpty ? value.badge : value.badgeToolTip, value.merged ? "Merged" : ""].filter { !$0.isEmpty }.joined(separator: ", "))
             toolTip = value.subtitle.isEmpty ? value.title : "\(value.title)\n\(value.subtitle)"
             needsLayout = true
         }

@@ -19,34 +19,44 @@
 import SwiftUI
 
 struct GitFlowTopicCard: View {
-    let kind: GitFlowTopicKind
-    let prefix: String
-    let baseBranch: String
+    let topic: GitFlowTopicType
+    let startBranch: String
+    let finishTargets: [String]
     let canStart: Bool
     let canFinish: Bool
     let onStart: () -> Void
     let onFinish: () -> Void
 
+    private var finishDescription: String {
+        let targets = finishTargets.joined(separator: ", then ")
+        let integration = switch topic.strategy {
+        case .mergeNoFastForward: "Merges into \(targets)"
+        case .squash: "Squashes into one commit on \(targets)"
+        case .rebaseFastForward: "Rebases onto \(targets) and fast-forwards it"
+        }
+        return topic.createsTag ? "\(integration), and creates a tag." : "\(integration)."
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 12) {
-                Image(systemName: kind.dashboardIcon)
+                Image(systemName: topic.id.systemImage)
                     .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(kind.tint)
+                    .foregroundStyle(topic.color.color)
                     .frame(width: 36, height: 36)
-                    .background(kind.tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
+                    .background(topic.color.color.opacity(0.12), in: RoundedRectangle(cornerRadius: 9))
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(kind.displayName)
+                    Text(topic.name)
                         .font(.headline)
-                    Text("\(prefix) · from \(baseBranch)")
+                    Text("\(topic.prefix) · from \(startBranch)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
 
-            Text(kind.dashboardDescription)
+            Text(finishDescription)
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -73,35 +83,6 @@ struct GitFlowTopicCard: View {
     }
 }
 
-private extension GitFlowTopicKind {
-    var dashboardIcon: String {
-        switch self {
-        case .feature: return "sparkles"
-        case .bugfix: return "ladybug"
-        case .release: return "shippingbox"
-        case .hotfix: return "bandage"
-        }
-    }
-
-    var tint: Color {
-        switch self {
-        case .feature: return .blue
-        case .bugfix: return .orange
-        case .release: return .purple
-        case .hotfix: return .red
-        }
-    }
-
-    var dashboardDescription: String {
-        switch self {
-        case .feature:
-            return "Develop a new product capability independently, then integrate it into Develop."
-        case .bugfix:
-            return "Fix a non-critical defect on an isolated branch before returning it to Develop."
-        case .release:
-            return "Stabilize an upcoming version and finish it into the release branches."
-        case .hotfix:
-            return "Ship an urgent production fix from Main and merge it back into the workflow."
-        }
-    }
+extension GitFlowColor {
+    var color: Color { Color(nsColor: nsColor) }
 }

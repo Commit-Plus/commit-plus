@@ -22,10 +22,11 @@ extension MainWindowView {
     var gitFlowCommandState: GitFlowCommandState {
         GitFlowCommandState(
             isEnabled: gitFlowConfiguration.isEnabled,
-            currentKind: GitFlowPlanner().topicKind(
+            topicTypes: gitFlowConfiguration.topicTypes,
+            currentTopicID: GitFlowPlanner().topicType(
                 for: gitFlowCurrentBranch,
                 configuration: gitFlowConfiguration
-            ),
+            )?.id,
             operationInProgress: operationProgress.activeOperation != nil,
             hasPendingFinish: gitFlowFinishCheckpoint != nil,
             hasInvalidRecoveryState: gitFlowRecoveryIssue != nil
@@ -87,10 +88,10 @@ extension MainWindowView {
     func handleGitFlowMenuAction(_ action: GitFlowMenuAction) {
         guard operationProgress.activeOperation == nil else { return }
         switch action {
-        case .start(let kind):
-            requestStartGitFlow(kind)
-        case .finish(let kind):
-            requestFinishGitFlow(kind)
+        case .start(let id):
+            requestStartGitFlow(id)
+        case .finish(let id):
+            requestFinishGitFlow(id)
         case .resumeFinish:
             resumeGitFlowFinish()
         case .abortFinish:
@@ -107,12 +108,21 @@ extension MainWindowView {
         presentRepositorySettingsWindow()
     }
 
-    func requestStartGitFlow(_ kind: GitFlowTopicKind) {
-        if gitFlowConfiguration.isEnabled {
-            pendingGitFlowStart = GitFlowStartPresentation(kind: kind)
-        } else {
+    func requestStartGitFlow(_ id: GitFlowTopicID) {
+        presentGitFlowStart(id)
+    }
+
+    func presentGitFlowStart(_ id: GitFlowTopicID, initialTopicName: String? = nil) {
+        guard gitFlowConfiguration.isEnabled else {
             requestPresentGitFlowSettings()
+            return
         }
+        // The workflow can change after a menu was built, for example when a synced copy arrives.
+        guard let topic = gitFlowConfiguration.topicType(id) else {
+            syncState.showError(GitFlowPlannerError.unknownTopicType.localizedDescription)
+            return
+        }
+        pendingGitFlowStart = GitFlowStartPresentation(topic: topic, initialTopicName: initialTopicName)
     }
 
     /// Returns false when the upgrade sheet takes over; Git failures and other access denials
@@ -129,7 +139,7 @@ extension MainWindowView {
                     undoManager.register(
                         GitUndoEntry(
                             repositoryURL: repositoryURL,
-                            label: "Start \(plan.kind.displayName) \(plan.branchName)",
+                            label: "Start \(plan.topicName) \(plan.branchName)",
                             undoOperation: .sequence([
                                 .checkoutRef(ref: previousRef),
                                 .deleteLocalBranch(
@@ -152,7 +162,7 @@ extension MainWindowView {
                     undoManager.register(
                         GitUndoEntry(
                             repositoryURL: repositoryURL,
-                            label: "Start \(plan.kind.displayName) \(plan.branchName) in worktree",
+                            label: "Start \(plan.topicName) \(plan.branchName) in worktree",
                             undoOperation: .removeGitFlowWorktree(
                                 path: path,
                                 branch: plan.branchName,
@@ -164,7 +174,8 @@ extension MainWindowView {
                                 baseTip: result.baseTip,
                                 label: label
                             ),
-                            confirmationMessage: "Undo will remove the linked worktree folder and its local branch. Continue?"
+                            confirmationMessage: "Undo will remove the linked worktree folder and its local branch. Continue?",
+                            redoConfirmationMessage: "Redo will create the worktree folder and its local branch again. Continue?"
                         )
                     )
                     if openAfterCreate {
@@ -186,20 +197,15 @@ extension MainWindowView {
         }
     }
 
-    func canFinishGitFlow(_ kind: GitFlowTopicKind) -> Bool {
-        kind.supportsFinish
-            && gitFlowFinishCheckpoint == nil
-            && GitFlowPlanner().topicKind(
-                for: gitFlowCurrentBranch,
-                configuration: gitFlowConfiguration
-            ) == kind
+    func requestFinishGitFlow(_ id: GitFlowTopicID) {
+        guard let topic = gitFlowConfiguration.topicType(id) else {
+            syncState.showError(GitFlowPlannerError.unknownTopicType.localizedDescription)
+            return
+        }
+        pendingGitFlowFinishPlan = RepositorySheetRequest(input: topic)
     }
 
-    func requestFinishGitFlow(_ kind: GitFlowTopicKind) {
-        pendingGitFlowFinishPlan = RepositorySheetRequest(input: kind)
-    }
-
-    func loadGitFlowFinishPlan(_ kind: GitFlowTopicKind) async throws -> GitFlowFinishPlan {
+    func loadGitFlowFinishPlan(_ id: GitFlowTopicID) async throws -> GitFlowFinishPlan {
         let currentBranch = await GitStatusService.shared.currentBranch(in: repositoryURL) ?? ""
         let worktrees = await GitStatusService.shared.worktrees(in: repositoryURL)
         try Task.checkCancellation()
@@ -207,11 +213,13 @@ extension MainWindowView {
             $0.path.standardizedFileURL == repositoryURL.standardizedFileURL && $0.branch == currentBranch
         }
         return try GitFlowPlanner().finishPlan(
-            kind: kind, currentBranch: currentBranch, configuration: gitFlowConfiguration,
+            topicID: id, currentBranch: currentBranch, configuration: gitFlowConfiguration,
             worktreePath: localWorktree?.path
         )
     }
 
+    /// Returns whether the Finish sheet is done. That includes a finish that stopped on a conflict:
+    /// it continues in File Status and the workflow recovery card, not in the sheet.
     func finishGitFlow(_ plan: GitFlowFinishPlan) async -> Bool {
         guard await authorizeGitFlowAccess(presentNotice: true) else {
             return false
@@ -228,19 +236,19 @@ extension MainWindowView {
             let checkpoint = await GitFlowRecoveryStore().checkpoint(in: repositoryURL)
             await MainActor.run {
                 gitFlowFinishCheckpoint = checkpoint
-                if mergeInProgress || rebaseInProgress {
+                // Git has no state for a squash in progress; the checkpoint is the only record of it.
+                if mergeInProgress || rebaseInProgress || checkpoint?.step == .squash {
                     selectedItem = .item(.fileStatus)
-                    gitFlowCurrentBranch = rebaseInProgress ? plan.sourceBranch : plan.targetBranch
                 }
                 syncState.showError(error.localizedDescription)
             }
             await refreshAfterGitFlowMutation()
-            return false
+            return checkpoint != nil
         }
     }
 
     func resumeGitFlowFinish() {
-        runRepositoryOperation("Resuming Git Flow finish…") {
+        runRepositoryOperation("Resuming finish…") {
             do {
                 let result = try await GitFlowService().resumeFinish(in: repositoryURL)
                 if await cleanUpFinishedGitFlowWorktree(result) { return }
@@ -259,12 +267,12 @@ extension MainWindowView {
     }
 
     func abortGitFlowFinish() {
-        runRepositoryOperation("Aborting Git Flow finish…") {
+        runRepositoryOperation("Aborting finish…") {
             do {
                 try await GitFlowService().abortFinish(in: repositoryURL)
                 await MainActor.run {
                     gitFlowFinishCheckpoint = nil
-                    syncState.showInfo("Git Flow finish aborted.")
+                    syncState.showInfo("Finish aborted.")
                 }
                 await refreshAfterGitFlowMutation()
             } catch {
@@ -308,15 +316,16 @@ extension MainWindowView {
         if plan.deleteSourceBranch {
             do {
                 let sourceTip = try await GitBranchUndoSupport().tip(of: plan.sourceBranch, in: main.path)
-                guard sourceTip == (result.rewrittenSourceTip ?? result.sourceTip) else {
+                guard sourceTip == result.finalSourceTip else {
                     throw GitFlowFinishError.sourceRefMoved(plan.sourceBranch)
                 }
                 guard let target = result.targetResults.last else {
-                    throw GitFlowFinishError.targetRefMoved(plan.targetBranch)
+                    throw GitFlowFinishError.targetRefMoved(plan.firstTargetBranch)
                 }
                 try await git.deleteFinishedGitFlowBranch(
                     name: plan.sourceBranch, expectedTip: sourceTip,
-                    targetBranch: target.branch, targetTip: target.tipAfterMerge, in: main.path
+                    targetBranch: target.branch, targetTip: target.tipAfterMerge,
+                    wasSquashed: plan.strategy == .squash, in: main.path
                 )
                 didDelete = true
             } catch {
@@ -353,155 +362,27 @@ extension MainWindowView {
 
     private func registerCompletedGitFlowFinish(_ result: GitFlowFinishResult, undoRepositoryURL: URL? = nil) async {
         let repositoryURL = undoRepositoryURL ?? self.repositoryURL
-        if let rewrittenSourceTip = result.rewrittenSourceTip {
-            await registerCompletedRebaseFinish(result, rewrittenSourceTip: rewrittenSourceTip, undoRepositoryURL: repositoryURL)
-            return
-        }
         let plan = result.plan
-        let mergeMessage = "Finish \(plan.kind.displayName.lowercased()) '\(plan.sourceBranch)'"
-        var undoOperations: [GitUndoOperation] = [.requireCleanWorkingTree]
-        if result.didDeleteSourceBranch {
-            undoOperations.append(.requireLocalBranchAbsent(plan.sourceBranch))
-        } else {
-            undoOperations.append(.requireLocalBranchTip(name: plan.sourceBranch, expectedTip: result.sourceTip))
-        }
-        if let tagName = result.createdTagName, let target = result.targetResults.first {
-            undoOperations.append(.deleteTag(name: tagName, expectedTarget: target.tipAfterMerge))
-        }
-        for target in result.targetResults.reversed() {
-            undoOperations.append(.checkoutRef(ref: target.branch))
-            undoOperations.append(
-                .resetHead(
-                    target: target.tipBeforeMerge,
-                    mode: .hard,
-                    expectedHead: target.tipAfterMerge
-                )
-            )
-        }
-        if result.didDeleteSourceBranch {
-            undoOperations.append(.createLocalBranch(name: plan.sourceBranch, startPoint: result.sourceTip, checkout: true))
-        } else {
-            undoOperations.append(.checkoutRef(ref: plan.sourceBranch))
-        }
-
-        var redoOperations: [GitUndoOperation] = [
-            .requireCleanWorkingTree,
-            .requireLocalBranchTip(name: plan.sourceBranch, expectedTip: result.sourceTip)
-        ]
-        for target in result.targetResults {
-            redoOperations.append(.checkoutRef(ref: target.branch))
-            redoOperations.append(.requireHead(target.tipBeforeMerge))
-            redoOperations.append(.mergeNoFastForward(branch: plan.sourceBranch, message: mergeMessage))
-            if target.branch == plan.primaryTargetBranch,
-               let tagName = result.createdTagName {
-                redoOperations.append(
-                    .createTag(
-                        name: tagName,
-                        commit: target.tipAfterMerge,
-                        annotated: true,
-                        message: "\(plan.kind == .hotfix ? "Hotfix" : "Release") \(tagName)"
-                    )
-                )
-            }
-        }
-        if result.didDeleteSourceBranch {
-            redoOperations.append(.deleteLocalBranch(name: plan.sourceBranch, force: false, expectedTip: result.sourceTip))
-        }
+        let targets = result.targetResults.map(\.branch).joined(separator: ", ")
+        let confirmation = plan.strategy == .rebaseFastForward
+            ? "Undo will restore \(plan.sourceBranch) before its rebase and move \(targets) back. Continue?"
+            : "Undo will move \(targets) back to before the finish. Continue?"
 
         await MainActor.run {
             registerGitFlowUndo(
                 GitUndoEntry(
                     repositoryURL: repositoryURL,
-                    label: "Finish \(plan.kind.displayName) \(plan.sourceBranch)",
-                    undoOperation: .sequence(undoOperations),
-                    redoOperation: .sequence(redoOperations),
-                    confirmationMessage: "Undo will move Git Flow target branches back to their previous commits. Continue?"
+                    label: "Finish \(plan.topicName) \(plan.sourceBranch)",
+                    undoOperation: result.undoOperation,
+                    redoOperation: result.redoOperation,
+                    confirmationMessage: confirmation,
+                    redoConfirmationMessage: "Redo will finish \(plan.sourceBranch) into \(targets) again. Continue?"
                 )
             )
             gitFlowFinishCheckpoint = nil
-            let selectedBranch = result.targetResults.last?.branch ?? plan.targetBranch
+            let selectedBranch = result.targetResults.last?.branch ?? plan.firstTargetBranch
             gitFlowCurrentBranch = selectedBranch
             selectedItem = .branch(selectedBranch)
-            if let warning = result.deletionWarning {
-                syncState.showError(warning)
-            }
-        }
-    }
-
-    private func registerCompletedRebaseFinish(
-        _ result: GitFlowFinishResult,
-        rewrittenSourceTip: String,
-        undoRepositoryURL: URL? = nil
-    ) async {
-        let repositoryURL = undoRepositoryURL ?? self.repositoryURL
-        guard let target = result.targetResults.first else { return }
-        let plan = result.plan
-        var undoOperations: [GitUndoOperation] = [.requireCleanWorkingTree]
-        if result.didDeleteSourceBranch {
-            undoOperations.append(.requireLocalBranchAbsent(plan.sourceBranch))
-        } else {
-            undoOperations.append(
-                .requireLocalBranchTip(name: plan.sourceBranch, expectedTip: rewrittenSourceTip)
-            )
-        }
-        undoOperations.append(.checkoutRef(ref: target.branch))
-        undoOperations.append(
-            .resetHead(
-                target: target.tipBeforeMerge,
-                mode: .hard,
-                expectedHead: target.tipAfterMerge
-            )
-        )
-        if result.didDeleteSourceBranch {
-            undoOperations.append(
-                .createLocalBranch(name: plan.sourceBranch, startPoint: result.sourceTip, checkout: true)
-            )
-        } else {
-            undoOperations.append(
-                .updateLocalBranch(
-                    name: plan.sourceBranch,
-                    newTip: result.sourceTip,
-                    expectedTip: rewrittenSourceTip
-                )
-            )
-            undoOperations.append(.checkoutRef(ref: plan.sourceBranch))
-        }
-
-        var redoOperations: [GitUndoOperation] = [
-            .requireCleanWorkingTree,
-            .requireLocalBranchTip(name: plan.sourceBranch, expectedTip: result.sourceTip),
-            .checkoutRef(ref: target.branch),
-            .requireHead(target.tipBeforeMerge),
-            .updateLocalBranch(
-                name: plan.sourceBranch,
-                newTip: rewrittenSourceTip,
-                expectedTip: result.sourceTip
-            ),
-            .mergeFastForward(branch: plan.sourceBranch)
-        ]
-        if result.didDeleteSourceBranch {
-            redoOperations.append(
-                .deleteLocalBranch(
-                    name: plan.sourceBranch,
-                    force: false,
-                    expectedTip: rewrittenSourceTip
-                )
-            )
-        }
-
-        await MainActor.run {
-            registerGitFlowUndo(
-                GitUndoEntry(
-                    repositoryURL: repositoryURL,
-                    label: "Finish \(plan.kind.displayName) \(plan.sourceBranch)",
-                    undoOperation: .sequence(undoOperations),
-                    redoOperation: .sequence(redoOperations),
-                    confirmationMessage: "Undo will restore the source branch before its rebase and move Develop back. Continue?"
-                )
-            )
-            gitFlowFinishCheckpoint = nil
-            gitFlowCurrentBranch = target.branch
-            selectedItem = .branch(target.branch)
             if let warning = result.deletionWarning {
                 syncState.showError(warning)
             }

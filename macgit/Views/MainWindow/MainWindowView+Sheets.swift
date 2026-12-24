@@ -419,11 +419,11 @@ extension MainWindowView {
                 }
             },
             onAuthorizeGitFlowAccess: { await authorizeGitFlowAccess() },
-            onCreateGitFlowDevelopBranch: { request in
+            onCreateGitFlowBaseBranch: { request in
                 guard await authorizeGitFlowAccess() else {
-                    throw GitError.commandFailed("Git Flow access is not available for this repository.")
+                    throw GitError.commandFailed("Workflow access is not available for this repository.")
                 }
-                let branch = try await GitFlowService().createDevelopBranch(
+                let branch = try await GitFlowService().createBaseBranch(
                     request,
                     in: repositoryURL
                 )
@@ -465,9 +465,9 @@ extension MainWindowView {
     }
 
     @ViewBuilder
-    func startGitFlowSheet(for kind: GitFlowTopicKind, initialTopicName: String? = nil) -> some View {
+    func startGitFlowSheet(for topic: GitFlowTopicType, initialTopicName: String? = nil) -> some View {
         StartGitFlowSheet(
-            kind: kind,
+            topic: topic,
             configuration: gitFlowConfiguration,
             worktreeRootURL: gitFlowWorktreeRootURL ?? repositoryURL,
             initialTopicName: initialTopicName,

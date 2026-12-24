@@ -25,9 +25,9 @@ enum GitFlowLocalStateIssue: Equatable {
     var message: String {
         switch self {
         case .corrupt:
-            return "Commit+ could not read the saved Git Flow recovery state. Open File Status and recover the Git operation manually before starting another flow."
+            return "Commit+ could not read the saved finish recovery state. Open File Status and recover the Git operation manually before starting another topic."
         case .unsupportedVersion(let version):
-            return "This Git Flow recovery state was written by a newer version (schema \(version)). Update Commit+ or recover the Git operation manually."
+            return "This finish recovery state was written by a newer version (schema \(version)). Update Commit+ or recover the Git operation manually."
         }
     }
 }

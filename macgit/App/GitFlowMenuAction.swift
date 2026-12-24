@@ -19,8 +19,8 @@
 import SwiftUI
 
 enum GitFlowMenuAction: Hashable {
-    case start(GitFlowTopicKind)
-    case finish(GitFlowTopicKind)
+    case start(GitFlowTopicID)
+    case finish(GitFlowTopicID)
     case resumeFinish
     case abortFinish
     case configure
@@ -29,22 +29,28 @@ enum GitFlowMenuAction: Hashable {
 
 struct GitFlowCommandState: Equatable {
     let isEnabled: Bool
-    let currentKind: GitFlowTopicKind?
+    let topicTypes: [GitFlowTopicType]
+    /// The topic type of the checked-out branch.
+    let currentTopicID: GitFlowTopicID?
     let operationInProgress: Bool
     let hasPendingFinish: Bool
     let hasInvalidRecoveryState: Bool
 
-    func canStart(_ kind: GitFlowTopicKind) -> Bool {
-        isEnabled && !operationInProgress && !hasPendingFinish && !hasInvalidRecoveryState
+    func canStart(_ id: GitFlowTopicID) -> Bool {
+        isConfigured(id) && isEnabled && !operationInProgress && !hasPendingFinish && !hasInvalidRecoveryState
     }
 
-    func canFinish(_ kind: GitFlowTopicKind) -> Bool {
+    func canFinish(_ id: GitFlowTopicID) -> Bool {
         isEnabled
             && !operationInProgress
             && !hasPendingFinish
             && !hasInvalidRecoveryState
-            && kind.supportsFinish
-            && currentKind == kind
+            && isConfigured(id)
+            && currentTopicID == id
+    }
+
+    private func isConfigured(_ id: GitFlowTopicID) -> Bool {
+        topicTypes.contains { $0.id == id }
     }
 
     var canResumeOrAbortFinish: Bool {

@@ -25,28 +25,28 @@ final class GitFlowLitePhase2Tests: XCTestCase {
 
         XCTAssertEqual(
             try GitFlowPlanner().finishPlan(
-                kind: .feature,
+                topicID: .feature,
                 currentBranch: "feature/sidebar",
                 configuration: configuration
             ),
             GitFlowFinishPlan(
-                kind: .feature,
+                topicID: .feature,
                 sourceBranch: "feature/sidebar",
-                targetBranch: "develop",
+                targetBranches: ["develop"],
+                tagName: "sidebar",
                 deleteSourceBranch: true
             )
         )
         XCTAssertEqual(
             try GitFlowPlanner().finishPlan(
-                kind: .release,
+                topicID: .release,
                 currentBranch: "release/2.0",
                 configuration: configuration
             ),
             GitFlowFinishPlan(
-                kind: .release,
+                topicID: .release,
                 sourceBranch: "release/2.0",
-                targetBranch: "main",
-                secondaryTargetBranch: "develop",
+                targetBranches: ["main", "develop"],
                 tagName: "2.0",
                 createTag: true,
                 deleteSourceBranch: true
@@ -60,9 +60,9 @@ final class GitFlowLitePhase2Tests: XCTestCase {
         try createTopicCommit(branch: "feature/sidebar", contents: "feature\n", in: repositoryURL)
 
         let plan = GitFlowFinishPlan(
-            kind: .feature,
+            topicID: .feature,
             sourceBranch: "feature/sidebar",
-            targetBranch: "develop",
+            targetBranches: ["develop"],
             deleteSourceBranch: true
         )
         let result = try await GitFlowService().finish(plan, in: repositoryURL)
@@ -82,9 +82,9 @@ final class GitFlowLitePhase2Tests: XCTestCase {
 
         let result = try await GitFlowService().finish(
             GitFlowFinishPlan(
-                kind: .bugfix,
+                topicID: .bugfix,
                 sourceBranch: "bugfix/status",
-                targetBranch: "develop",
+                targetBranches: ["develop"],
                 deleteSourceBranch: false
             ),
             in: repositoryURL
@@ -107,9 +107,9 @@ final class GitFlowLitePhase2Tests: XCTestCase {
         do {
             _ = try await GitFlowService().finish(
                 GitFlowFinishPlan(
-                    kind: .feature,
+                    topicID: .feature,
                     sourceBranch: "feature/conflict",
-                    targetBranch: "develop",
+                    targetBranches: ["develop"],
                     deleteSourceBranch: true
                 ),
                 in: repositoryURL

@@ -222,14 +222,14 @@ extension SidebarView {
                 menu.item("Abort Finish", enabled: state.canResumeOrAbortFinish) { performGitFlowAction(.abortFinish) }
                 menu.separator()
             }
-            for kind in GitFlowTopicKind.allCases {
-                menu.item("Start \(kind.displayName)…", enabled: state.canStart(kind)) { performGitFlowAction(.start(kind)) }
-                menu.item("Finish \(kind.displayName)…", enabled: state.canFinish(kind)) { performGitFlowAction(.finish(kind)) }
+            for topic in state.topicTypes {
+                menu.item("Start \(topic.name)…", enabled: state.canStart(topic.id)) { performGitFlowAction(.start(topic.id)) }
+                menu.item("Finish \(topic.name)…", enabled: state.canFinish(topic.id)) { performGitFlowAction(.finish(topic.id)) }
                 menu.separator()
             }
-            menu.item("Configure Git Flow…", enabled: state.canConfigure) { performGitFlowAction(.configure) }
-            menu.item("Disable Git Flow", enabled: !state.operationInProgress) { performGitFlowAction(.disable) }
-        } else { menu.item("Set Up Git Flow…", enabled: state.canConfigure) { performGitFlowAction(.configure) } }
+            menu.item("Configure Workflow…", enabled: state.canConfigure) { performGitFlowAction(.configure) }
+            menu.item("Disable Workflow", enabled: !state.operationInProgress) { performGitFlowAction(.disable) }
+        } else { menu.item("Set Up Workflow…", enabled: state.canConfigure) { performGitFlowAction(.configure) } }
         return menu
     }
 

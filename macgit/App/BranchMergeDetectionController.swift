@@ -40,8 +40,7 @@ final class BranchMergeDetectionController: ObservableObject {
     func isCleanupCandidate(_ branch: String, configuration: GitFlowConfiguration? = nil) -> Bool {
         guard !excludedBranches.contains(branch) else { return false }
         if let configuration {
-            let configuration = configuration.normalized()
-            guard branch != configuration.mainBranch, branch != configuration.developBranch else { return false }
+            guard !configuration.normalized().baseBranchNames.contains(branch) else { return false }
         }
         return true
     }
@@ -81,7 +80,7 @@ final class BranchMergeDetectionController: ObservableObject {
         openedRepositoryPath = repositoryPath
         let currentGeneration = generation
         let configuration = configuration.normalized()
-        excludedBranches = ["main", "master", "develop", configuration.mainBranch, configuration.developBranch]
+        excludedBranches = Set(["main", "master", "develop"] + configuration.baseBranchNames)
         if isOpening,
            let saved = try? await LocalDataStore.shared.readValue(
                [String: BranchMergeAssessment].self, in: "branchMergeAssessments", id: repositoryPath

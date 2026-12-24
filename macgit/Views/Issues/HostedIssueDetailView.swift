@@ -13,7 +13,7 @@ struct HostedIssueDetailView: View {
     @ObservedObject var controller: HostedIssueController
     let provider: HostedIssueProvider
     let summary: HostedIssueSummary?
-    let gitFlowEnabled: Bool
+    let topicTypes: [GitFlowTopicType]
     let onOpenAccounts: () -> Void
     let onCreateBranch: (HostedIssueSummary, IssueBranchTarget) -> Void
     let onClose: () -> Void
@@ -60,7 +60,7 @@ struct HostedIssueDetailView: View {
         HStack(spacing: 8) {
             if let summary {
                 Menu {
-                    HostedIssueActionsMenu(issue: summary, provider: provider, gitFlowEnabled: gitFlowEnabled) {
+                    HostedIssueActionsMenu(issue: summary, provider: provider, topicTypes: topicTypes) {
                         onCreateBranch(summary, $0)
                     }
                 } label: {

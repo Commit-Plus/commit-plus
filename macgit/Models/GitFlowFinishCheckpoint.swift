@@ -19,31 +19,37 @@
 import Foundation
 
 struct GitFlowFinishCheckpoint: Codable, Equatable {
-    static let supportedSchemaVersion = 1
+    static let supportedSchemaVersion = 2
 
-    var schemaVersion: Int
-    enum Phase: String, Codable {
-        case primaryMerge
-        case secondaryMerge
-        case topicRebase
-        case topicFastForward
+    enum Step: String, Codable {
+        case merge
+        case squash
+        case rebase
+        case fastForward
     }
 
+    var schemaVersion: Int
     var plan: GitFlowFinishPlan
     var sourceTip: String
+    /// Finished targets, in plan order. The current target is the next one.
     var targetResults: [GitFlowFinishTargetResult]
     var createdTagName: String?
-    var phase: Phase
+    var step: Step
     var rewrittenSourceTip: String?
+    /// Tip of the current target before this step. Schema 1 recorded it only for rebase finishes.
     var targetTipBeforeIntegration: String?
+
+    var currentTargetBranch: String? {
+        plan.targetBranches.dropFirst(targetResults.count).first
+    }
 
     init(
         schemaVersion: Int = GitFlowFinishCheckpoint.supportedSchemaVersion,
         plan: GitFlowFinishPlan,
         sourceTip: String,
-        targetResults: [GitFlowFinishTargetResult],
-        createdTagName: String?,
-        phase: Phase,
+        targetResults: [GitFlowFinishTargetResult] = [],
+        createdTagName: String? = nil,
+        step: Step,
         rewrittenSourceTip: String? = nil,
         targetTipBeforeIntegration: String? = nil
     ) {
@@ -52,14 +58,18 @@ struct GitFlowFinishCheckpoint: Codable, Equatable {
         self.sourceTip = sourceTip
         self.targetResults = targetResults
         self.createdTagName = createdTagName
-        self.phase = phase
+        self.step = step
         self.rewrittenSourceTip = rewrittenSourceTip
         self.targetTipBeforeIntegration = targetTipBeforeIntegration
     }
 
     private enum CodingKeys: String, CodingKey {
-        case schemaVersion, plan, sourceTip, targetResults, createdTagName, phase
+        case schemaVersion, plan, sourceTip, targetResults, createdTagName, step
         case rewrittenSourceTip, targetTipBeforeIntegration
+    }
+
+    private enum LegacyCodingKeys: String, CodingKey {
+        case phase
     }
 
     init(from decoder: Decoder) throws {
@@ -72,11 +82,37 @@ struct GitFlowFinishCheckpoint: Codable, Equatable {
             forKey: .targetResults
         ) ?? []
         createdTagName = try container.decodeIfPresent(String.self, forKey: .createdTagName)
-        phase = try container.decode(Phase.self, forKey: .phase)
         rewrittenSourceTip = try container.decodeIfPresent(String.self, forKey: .rewrittenSourceTip)
         targetTipBeforeIntegration = try container.decodeIfPresent(
             String.self,
             forKey: .targetTipBeforeIntegration
         )
+        if schemaVersion >= 2 {
+            step = try container.decode(Step.self, forKey: .step)
+        } else {
+            let legacy = try decoder.container(keyedBy: LegacyCodingKeys.self)
+            let phase = try legacy.decode(String.self, forKey: .phase)
+            switch phase {
+            case "primaryMerge", "secondaryMerge": step = .merge
+            case "topicRebase": step = .rebase
+            case "topicFastForward": step = .fastForward
+            default:
+                throw DecodingError.dataCorruptedError(
+                    forKey: .phase, in: legacy, debugDescription: "Unknown finish phase."
+                )
+            }
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Self.supportedSchemaVersion, forKey: .schemaVersion)
+        try container.encode(plan, forKey: .plan)
+        try container.encode(sourceTip, forKey: .sourceTip)
+        try container.encode(targetResults, forKey: .targetResults)
+        try container.encodeIfPresent(createdTagName, forKey: .createdTagName)
+        try container.encode(step, forKey: .step)
+        try container.encodeIfPresent(rewrittenSourceTip, forKey: .rewrittenSourceTip)
+        try container.encodeIfPresent(targetTipBeforeIntegration, forKey: .targetTipBeforeIntegration)
     }
 }

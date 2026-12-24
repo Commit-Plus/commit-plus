@@ -20,26 +20,11 @@ import Foundation
 
 struct GitFlowBranchRoleResolver {
     func role(for branch: String, configuration: GitFlowConfiguration) -> GitFlowBranchRole? {
-        let configuration = configuration.normalized()
         guard configuration.isEnabled else { return nil }
-        if branch == configuration.mainBranch { return .main }
-        if branch == configuration.developBranch { return .develop }
-
-        let matches = GitFlowTopicKind.allCases.compactMap { kind -> (GitFlowTopicKind, String)? in
-            let prefix = configuration.prefix(for: kind)
-            guard !prefix.isEmpty, branch.hasPrefix(prefix), branch.count > prefix.count else { return nil }
-            return (kind, prefix)
+        if let baseBranch = configuration.normalized().baseBranches.first(where: { $0.name == branch }) {
+            return GitFlowBranchRole(baseBranch: baseBranch.id)
         }
-        guard let match = matches.sorted(by: { lhs, rhs in
-            if lhs.1.count != rhs.1.count { return lhs.1.count > rhs.1.count }
-            return lhs.0.rawValue < rhs.0.rawValue
-        }).first else { return nil }
-
-        switch match.0 {
-        case .feature: return .feature
-        case .bugfix: return .bugfix
-        case .release: return .release
-        case .hotfix: return .hotfix
-        }
+        return GitFlowPlanner().topicType(for: branch, configuration: configuration)
+            .map(GitFlowBranchRole.init(topic:))
     }
 }

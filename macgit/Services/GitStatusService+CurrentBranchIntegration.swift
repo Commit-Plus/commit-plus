@@ -193,10 +193,10 @@ extension GitStatusService {
         let gitFlowBaseBranch = await MainActor.run { () -> String? in
             let configuration = gitFlowConfiguration.normalized()
             guard configuration.isEnabled,
-                  let kind = GitFlowPlanner().topicKind(for: branch, configuration: configuration) else {
+                  let topic = GitFlowPlanner().topicType(for: branch, configuration: configuration) else {
                 return nil
             }
-            return configuration.baseBranch(for: kind)
+            return configuration.startBranch(for: topic)
         }
         if let gitFlowBaseBranch {
             return gitFlowBaseBranch

@@ -221,7 +221,7 @@ struct MainWindowView: View {
     @State var gitFlowConfigurationIssue: GitFlowLocalStateIssue?
     @State var didPerformInitialLoad = false
     @State var pendingGitFlowStart: GitFlowStartPresentation?
-    @State var pendingGitFlowFinishPlan: RepositorySheetRequest<GitFlowTopicKind>?
+    @State var pendingGitFlowFinishPlan: RepositorySheetRequest<GitFlowTopicType>?
     @State var gitFlowCurrentBranch = ""
     @State var gitFlowWorktreeRootURL: URL?
     @State var pendingConfirmedUndo: (entry: GitUndoEntry, action: GitUndoMenuAction)?
@@ -428,7 +428,10 @@ struct MainWindowView: View {
                 }
                 Button("Cancel", role: .cancel) {}
             } message: {
-                Text(pendingConfirmedUndo?.entry.confirmationMessage ?? "")
+                if let pending = pendingConfirmedUndo {
+                    let entry = pending.entry
+                    Text((pending.action == .redo ? entry.redoConfirmationMessage : entry.confirmationMessage) ?? "")
+                }
             }
             .confirmationDialog(
                 "Force Push Tag",
@@ -526,11 +529,11 @@ struct MainWindowView: View {
                 }
             }
             .replacingSheet(item: $pendingGitFlowStart) { presentation in
-                startGitFlowSheet(for: presentation.kind, initialTopicName: presentation.initialTopicName)
+                startGitFlowSheet(for: presentation.topic, initialTopicName: presentation.initialTopicName)
             }
             .replacingSheet(item: $pendingGitFlowFinishPlan) { request in
-                RepositorySheetLoadingView(title: "Finish \(request.input.displayName)", load: {
-                    try await loadGitFlowFinishPlan(request.input)
+                RepositorySheetLoadingView(title: "Finish \(request.input.name)", load: {
+                    try await loadGitFlowFinishPlan(request.input.id)
                 }, onCancel: { pendingGitFlowFinishPlan = nil }) { plan in
                     finishGitFlowSheet(for: plan)
                 }
@@ -1575,11 +1578,11 @@ struct MainWindowView: View {
             onRequestSearch: {
                 showingSearchModal = true
             },
-            onRequestStartGitFlow: { kind in
-                requestStartGitFlow(kind)
+            onRequestStartGitFlow: { id in
+                requestStartGitFlow(id)
             },
-            onRequestFinishGitFlow: { kind in
-                requestFinishGitFlow(kind)
+            onRequestFinishGitFlow: { id in
+                requestFinishGitFlow(id)
             },
             onRequestResumeGitFlowFinish: {
                 resumeGitFlowFinish()
@@ -1797,7 +1800,7 @@ struct MainWindowView: View {
                         connectionController: jiraConnectionController,
                         isActive: selectedItem == .item(.jira),
                         onOpenJiraSettings: accountController.presentIntegrations,
-                        gitFlowEnabled: gitFlowConfiguration.isEnabled,
+                        topicTypes: gitFlowConfiguration.isEnabled ? gitFlowConfiguration.topicTypes : [],
                         onCreateBranch: { issue, target in
                             prepareCreateBranch(key: issue.key, summary: issue.summary, target: target)
                         }
@@ -1827,7 +1830,7 @@ struct MainWindowView: View {
                         canManageGitHubOrganizationAccess: providerAccountController.canManageGitHubOrganizationAccess,
                         onOpenAccounts: onOpenAccounts,
                         onOpenGitHubOrganizationAccess: providerAccountController.openGitHubOrganizationAccess,
-                        gitFlowEnabled: gitFlowConfiguration.isEnabled,
+                        topicTypes: gitFlowConfiguration.isEnabled ? gitFlowConfiguration.topicTypes : [],
                         onCreateBranch: { key, summary, target in
                             prepareCreateBranch(key: key, summary: summary, target: target)
                         }
@@ -2358,7 +2361,7 @@ struct MainWindowView: View {
             case .invalid(let issue):
                 gitFlowConfiguration = GitFlowConfiguration.detected(branches: localBranches)
                 gitFlowConfigurationIssue = issue
-                syncState.showError("The saved Git Flow configuration is invalid. Open Repository Settings and save a valid configuration to replace it.")
+                syncState.showError("The saved workflow is invalid. Open Repository Settings and save a valid workflow to replace it.")
             }
             switch checkpointResult {
             case .none:

@@ -41,36 +41,34 @@ enum IssueBranchNameSuggester {
     }
 }
 
-/// How a branch is started from a Jira issue: a plain branch, or a Git Flow topic.
+/// How a branch is started from an issue: a plain branch, or a workflow topic.
 enum IssueBranchTarget: Hashable, Identifiable {
     case plainBranch
-    case gitFlow(GitFlowTopicKind)
+    case topic(id: GitFlowTopicID, name: String)
 
     var id: String {
         switch self {
         case .plainBranch: "branch"
-        case .gitFlow(let kind): kind.rawValue
+        case .topic(let id, _): id.rawValue
         }
     }
 
     var title: String {
         switch self {
         case .plainBranch: "New Branch…"
-        case .gitFlow(let kind): "Start \(kind.displayName)…"
+        case .topic(_, let name): "Start \(name)…"
         }
     }
 
-    /// Release topics are named after versions, not issues, so they are not offered.
-    static func options(gitFlowEnabled: Bool) -> [IssueBranchTarget] {
-        guard gitFlowEnabled else { return [.plainBranch] }
-        return [.gitFlow(.feature), .gitFlow(.bugfix), .gitFlow(.hotfix), .plainBranch]
+    /// Built-in Release topics are named after versions, not issues, so they are not offered.
+    static func options(topicTypes: [GitFlowTopicType]) -> [IssueBranchTarget] {
+        topicTypes.filter { $0.id != .release }.map { .topic(id: $0.id, name: $0.name) } + [.plainBranch]
     }
 
-    static func suggested(forIssueType issueTypeName: String, gitFlowEnabled: Bool) -> IssueBranchTarget {
-        guard gitFlowEnabled else { return .plainBranch }
-        switch issueTypeName.lowercased() {
-        case "bug", "defect": return .gitFlow(.bugfix)
-        default: return .gitFlow(.feature)
-        }
+    static func suggested(forIssueType issueTypeName: String, topicTypes: [GitFlowTopicType]) -> IssueBranchTarget {
+        let isBug = ["bug", "defect"].contains(issueTypeName.lowercased())
+        let options = options(topicTypes: topicTypes)
+        let preferredID: GitFlowTopicID = isBug ? .bugfix : .feature
+        return options.first { $0.id == preferredID.rawValue } ?? options[0]
     }
 }

@@ -20,6 +20,7 @@ import Foundation
 
 enum GitFlowTopicFinishStrategy: String, CaseIterable, Codable, Equatable, Identifiable, Sendable {
     case mergeNoFastForward
+    case squash
     case rebaseFastForward
 
     var id: String { rawValue }
@@ -28,6 +29,8 @@ enum GitFlowTopicFinishStrategy: String, CaseIterable, Codable, Equatable, Ident
         switch self {
         case .mergeNoFastForward:
             return "Merge commit"
+        case .squash:
+            return "Squash"
         case .rebaseFastForward:
             return "Rebase and fast-forward"
         }

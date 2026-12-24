@@ -105,8 +105,8 @@ struct SidebarView: View {
     let onRequestDeinitializeSubmodule: @MainActor (String, Bool) async throws -> Void
     let onRequestRemoveSubmodule: @MainActor (String, Bool) async throws -> Void
     let onRequestSearch: () -> Void
-    let onRequestStartGitFlow: (GitFlowTopicKind) -> Void
-    let onRequestFinishGitFlow: (GitFlowTopicKind) -> Void
+    let onRequestStartGitFlow: (GitFlowTopicID) -> Void
+    let onRequestFinishGitFlow: (GitFlowTopicID) -> Void
     let onRequestResumeGitFlowFinish: () -> Void
     let onRequestAbortGitFlowFinish: () -> Void
     let onRequestEditGitFlow: () -> Void
@@ -291,8 +291,8 @@ struct SidebarView: View {
         onRequestDeinitializeSubmodule: @escaping @MainActor (String, Bool) async throws -> Void = { _, _ in },
         onRequestRemoveSubmodule: @escaping @MainActor (String, Bool) async throws -> Void = { _, _ in },
         onRequestSearch: @escaping () -> Void = {},
-        onRequestStartGitFlow: @escaping (GitFlowTopicKind) -> Void = { _ in },
-        onRequestFinishGitFlow: @escaping (GitFlowTopicKind) -> Void = { _ in },
+        onRequestStartGitFlow: @escaping (GitFlowTopicID) -> Void = { _ in },
+        onRequestFinishGitFlow: @escaping (GitFlowTopicID) -> Void = { _ in },
         onRequestResumeGitFlowFinish: @escaping () -> Void = {},
         onRequestAbortGitFlowFinish: @escaping () -> Void = {},
         onRequestEditGitFlow: @escaping () -> Void = {},
@@ -452,7 +452,8 @@ struct SidebarView: View {
     var gitFlowCommandState: GitFlowCommandState {
         GitFlowCommandState(
             isEnabled: gitFlowConfiguration.isEnabled,
-            currentKind: GitFlowPlanner().topicKind(for: currentBranch, configuration: gitFlowConfiguration),
+            topicTypes: gitFlowConfiguration.topicTypes,
+            currentTopicID: GitFlowPlanner().topicType(for: currentBranch, configuration: gitFlowConfiguration)?.id,
             operationInProgress: isGitFlowOperationDisabled,
             hasPendingFinish: gitFlowFinishCheckpoint != nil,
             hasInvalidRecoveryState: gitFlowRecoveryIssue != nil
@@ -461,10 +462,10 @@ struct SidebarView: View {
 
     func performGitFlowAction(_ action: GitFlowMenuAction) {
         switch action {
-        case .start(let kind):
-            onRequestStartGitFlow(kind)
-        case .finish(let kind):
-            onRequestFinishGitFlow(kind)
+        case .start(let id):
+            onRequestStartGitFlow(id)
+        case .finish(let id):
+            onRequestFinishGitFlow(id)
         case .resumeFinish:
             onRequestResumeGitFlowFinish()
         case .abortFinish:

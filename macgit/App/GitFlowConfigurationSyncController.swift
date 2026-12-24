@@ -156,26 +156,47 @@ final class GitFlowConfigurationSyncController: ObservableObject {
                     }
                     return .unchanged
                 }
-                guard cloudConfiguration.canonicalKey == identity.canonicalKey else {
-                    throw GitFlowCloudConfigurationDocumentError.invalidDocument
-                }
-                let localConfiguration: GitFlowConfiguration
-                switch localResult {
-                case .none:
-                    localConfiguration = fallbackConfiguration
-                case .value(let configuration):
-                    localConfiguration = configuration
-                case .invalid:
-                    return .unchanged
-                }
-                guard isCloudSyncAllowed(uid) else { return .unchanged }
-                let merged = cloudConfiguration.applying(to: localConfiguration)
-                try GitFlowPlanner().validate(merged)
+                guard let merged = try mergedConfiguration(
+                    cloudConfiguration,
+                    localResult: localResult,
+                    fallbackConfiguration: fallbackConfiguration,
+                    identity: identity
+                ), isCloudSyncAllowed(uid) else { return .unchanged }
                 try await localStore.save(merged, in: repositoryURL)
                 return GitFlowConfigurationSyncOutcome(
                     configuration: merged,
                     warningMessage: nil
                 )
+            }
+
+            if canImportLegacyConfiguration(over: localResult),
+               let legacyConfiguration = try await cloudStore.legacyConfiguration(
+                   repositoryID: identity.documentID,
+                   uid: uid
+               ) {
+                let latestLocalResult = await localStore.loadResult(in: repositoryURL)
+                guard !localConfigurationChanged(from: localResult, to: latestLocalResult),
+                      let merged = try mergedConfiguration(
+                          legacyConfiguration,
+                          localResult: localResult,
+                          fallbackConfiguration: fallbackConfiguration,
+                          identity: identity
+                      ), isCloudSyncAllowed(uid) else { return .unchanged }
+                // Pending first: a failed upload is then retried instead of importing again.
+                let pendingVersion = try await markPendingUpload(uploadID)
+                try await localStore.save(merged, in: repositoryURL)
+                do {
+                    try await upload(merged, identity: identity, uid: uid, cloudStore: cloudStore)
+                    try await clearPendingUpload(uploadID, version: pendingVersion)
+                    return GitFlowConfigurationSyncOutcome(configuration: merged, warningMessage: nil)
+                } catch is CloudSyncDisabled {
+                    return GitFlowConfigurationSyncOutcome(configuration: merged, warningMessage: nil)
+                } catch {
+                    return GitFlowConfigurationSyncOutcome(
+                        configuration: merged,
+                        warningMessage: Self.syncWarning(for: error)
+                    )
+                }
             }
 
             if case .value(let localConfiguration) = localResult {
@@ -193,9 +214,45 @@ final class GitFlowConfigurationSyncController: ObservableObject {
         } catch {
             return GitFlowConfigurationSyncOutcome(
                 configuration: nil,
-                warningMessage: "Git Flow is available locally, but its configuration could not sync: \(error.localizedDescription)"
+                warningMessage: Self.syncWarning(for: error)
             )
         }
+    }
+
+    private static func syncWarning(for error: Error) -> String {
+        "The workflow is available locally, but it could not sync: \(error.localizedDescription)"
+    }
+
+    /// A workflow already saved in the current format is newer than anything the older copy can hold.
+    private func canImportLegacyConfiguration(
+        over localResult: GitFlowLocalStateLoadResult<GitFlowConfiguration>
+    ) -> Bool {
+        switch localResult {
+        case .none: true
+        case .value(let configuration): configuration.schemaVersion < 2
+        case .invalid: false
+        }
+    }
+
+    /// Returns nil when the local file cannot be replaced; throws when the cloud copy is not usable.
+    private func mergedConfiguration(
+        _ cloudConfiguration: GitFlowCloudConfiguration,
+        localResult: GitFlowLocalStateLoadResult<GitFlowConfiguration>,
+        fallbackConfiguration: GitFlowConfiguration,
+        identity: RepositoryBookmarkIdentity
+    ) throws -> GitFlowConfiguration? {
+        guard cloudConfiguration.canonicalKey == identity.canonicalKey else {
+            throw GitFlowCloudConfigurationDocumentError.invalidDocument
+        }
+        let localConfiguration: GitFlowConfiguration
+        switch localResult {
+        case .none: localConfiguration = fallbackConfiguration
+        case .value(let configuration): localConfiguration = configuration
+        case .invalid: return nil
+        }
+        let merged = cloudConfiguration.applying(to: localConfiguration)
+        try GitFlowPlanner().validate(merged)
+        return merged
     }
 
     private func saveNow(
@@ -225,7 +282,7 @@ final class GitFlowConfigurationSyncController: ObservableObject {
         } catch is CloudSyncDisabled {
             return nil
         } catch {
-            return "Git Flow was saved locally, but its configuration could not sync: \(error.localizedDescription)"
+            return "The workflow was saved locally, but it could not sync: \(error.localizedDescription)"
         }
     }
 

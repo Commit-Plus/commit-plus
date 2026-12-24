@@ -178,6 +178,8 @@ struct GitUndoEntry: Identifiable, Equatable {
     let undoOperation: GitUndoOperation
     let redoOperation: GitUndoOperation
     let confirmationMessage: String?
+    /// Shown before a redo. Defaults to `confirmationMessage`.
+    let redoConfirmationMessage: String?
 
     init(
         id: UUID = UUID(),
@@ -186,7 +188,8 @@ struct GitUndoEntry: Identifiable, Equatable {
         actor: GitUndoActor? = nil,
         undoOperation: GitUndoOperation,
         redoOperation: GitUndoOperation,
-        confirmationMessage: String? = nil
+        confirmationMessage: String? = nil,
+        redoConfirmationMessage: String? = nil
     ) {
         self.id = id
         self.repositoryURL = repositoryURL
@@ -195,6 +198,7 @@ struct GitUndoEntry: Identifiable, Equatable {
         self.undoOperation = undoOperation
         self.redoOperation = redoOperation
         self.confirmationMessage = confirmationMessage
+        self.redoConfirmationMessage = redoConfirmationMessage ?? confirmationMessage
     }
 
     var displayLabel: String {

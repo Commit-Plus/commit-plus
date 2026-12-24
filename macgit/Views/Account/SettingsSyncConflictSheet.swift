@@ -345,7 +345,7 @@ private struct SettingsComparisonSection: Identifiable {
                     .shown("Reflog", local: local.showWorkspaceReflog, cloud: cloud.showWorkspaceReflog),
                     .shown("Pull Requests", local: local.showWorkspacePullRequests, cloud: cloud.showWorkspacePullRequests),
                     .shown("Git LFS", local: local.showWorkspaceGitLFS, cloud: cloud.showWorkspaceGitLFS),
-                    .shown("Git Flow", local: local.showGitFlow, cloud: cloud.showGitFlow)
+                    .shown("Workflow", local: local.showGitFlow, cloud: cloud.showGitFlow)
                 ]
             ),
             SettingsComparisonSection(

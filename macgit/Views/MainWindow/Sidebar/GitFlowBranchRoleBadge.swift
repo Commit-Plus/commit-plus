@@ -23,7 +23,7 @@ struct GitFlowBranchRoleBadge: View {
     @Environment(\.appTextScale) private var textScale
 
     var body: some View {
-        Text(role.rawValue)
+        Text(role.label)
             .font(.caption.scaled(by: textScale))
             .bold()
             .foregroundStyle(.secondary)
@@ -31,7 +31,7 @@ struct GitFlowBranchRoleBadge: View {
             .padding(.vertical, 1)
             .background(.quaternary, in: Capsule())
             .fixedSize()
-            .accessibilityLabel("Git Flow role")
-            .accessibilityValue(role.rawValue.capitalized)
+            .accessibilityLabel("Workflow role")
+            .accessibilityValue(role.label.capitalized)
     }
 }

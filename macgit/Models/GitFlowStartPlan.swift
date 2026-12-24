@@ -19,7 +19,8 @@
 import Foundation
 
 final class GitFlowStartPlan: Equatable, Sendable {
-    let kind: GitFlowTopicKind
+    let topicID: GitFlowTopicID
+    let topicName: String
     let branchName: String
     let baseBranch: String
     let destination: GitFlowStartDestination
@@ -27,14 +28,16 @@ final class GitFlowStartPlan: Equatable, Sendable {
     let worktreeLabel: String?
 
     init(
-        kind: GitFlowTopicKind,
+        topicID: GitFlowTopicID,
+        topicName: String? = nil,
         branchName: String,
         baseBranch: String,
         destination: GitFlowStartDestination = .currentWorkingCopy,
         worktreePath: URL? = nil,
         worktreeLabel: String? = nil
     ) {
-        self.kind = kind
+        self.topicID = topicID
+        self.topicName = topicName ?? topicID.rawValue.capitalized
         self.branchName = branchName
         self.baseBranch = baseBranch
         self.destination = destination
@@ -43,7 +46,8 @@ final class GitFlowStartPlan: Equatable, Sendable {
     }
 
     static func == (lhs: GitFlowStartPlan, rhs: GitFlowStartPlan) -> Bool {
-        lhs.kind == rhs.kind
+        lhs.topicID == rhs.topicID
+            && lhs.topicName == rhs.topicName
             && lhs.branchName == rhs.branchName
             && lhs.baseBranch == rhs.baseBranch
             && lhs.destination == rhs.destination

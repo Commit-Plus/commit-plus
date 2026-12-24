@@ -23,7 +23,8 @@ final class GitFlowCommandStateTests: XCTestCase {
     func testFinishIsEnabledOnlyForMatchingPhaseTwoTopic() {
         let state = GitFlowCommandState(
             isEnabled: true,
-            currentKind: .feature,
+            topicTypes: GitFlowConfiguration().topicTypes,
+            currentTopicID: .feature,
             operationInProgress: false,
             hasPendingFinish: false,
             hasInvalidRecoveryState: false
@@ -37,7 +38,8 @@ final class GitFlowCommandStateTests: XCTestCase {
     func testOperationInProgressDisablesGitFlowCommands() {
         let state = GitFlowCommandState(
             isEnabled: true,
-            currentKind: .bugfix,
+            topicTypes: GitFlowConfiguration().topicTypes,
+            currentTopicID: .bugfix,
             operationInProgress: true,
             hasPendingFinish: false,
             hasInvalidRecoveryState: false
@@ -50,7 +52,8 @@ final class GitFlowCommandStateTests: XCTestCase {
     func testPendingFinishDisablesStartAndEnablesRecoveryCommands() {
         let state = GitFlowCommandState(
             isEnabled: true,
-            currentKind: .release,
+            topicTypes: GitFlowConfiguration().topicTypes,
+            currentTopicID: .release,
             operationInProgress: false,
             hasPendingFinish: true,
             hasInvalidRecoveryState: false
@@ -59,5 +62,23 @@ final class GitFlowCommandStateTests: XCTestCase {
         XCTAssertFalse(state.canStart(.feature))
         XCTAssertFalse(state.canFinish(.release))
         XCTAssertTrue(state.canResumeOrAbortFinish)
+    }
+
+    func testCommandsFollowConfiguredTopicTypes() {
+        var configuration = GitFlowConfiguration.detected(branches: ["main"])
+        configuration.topicTypes.removeAll { $0.id == .bugfix }
+        let state = GitFlowCommandState(
+            isEnabled: true,
+            topicTypes: configuration.topicTypes,
+            currentTopicID: .bugfix,
+            operationInProgress: false,
+            hasPendingFinish: false,
+            hasInvalidRecoveryState: false
+        )
+
+        XCTAssertTrue(state.canStart(.feature))
+        XCTAssertFalse(state.canStart(.bugfix))
+        XCTAssertFalse(state.canFinish(.bugfix))
+        XCTAssertFalse(state.canStart(.release))
     }
 }

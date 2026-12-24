@@ -25,12 +25,12 @@ final class GitFlowLitePhase6Tests: XCTestCase {
         let resolver = GitFlowBranchRoleResolver()
         let configuration = GitFlowConfiguration(isEnabled: true)
 
-        XCTAssertEqual(resolver.role(for: "main", configuration: configuration), .main)
-        XCTAssertEqual(resolver.role(for: "develop", configuration: configuration), .develop)
-        XCTAssertEqual(resolver.role(for: "feature/search", configuration: configuration), .feature)
-        XCTAssertEqual(resolver.role(for: "bugfix/sidebar", configuration: configuration), .bugfix)
-        XCTAssertEqual(resolver.role(for: "release/4.0", configuration: configuration), .release)
-        XCTAssertEqual(resolver.role(for: "hotfix/4.0.1", configuration: configuration), .hotfix)
+        XCTAssertEqual(resolver.role(for: "main", configuration: configuration)?.label, "MAIN")
+        XCTAssertEqual(resolver.role(for: "develop", configuration: configuration)?.label, "DEVELOP")
+        XCTAssertEqual(resolver.role(for: "feature/search", configuration: configuration)?.label, "FEATURE")
+        XCTAssertEqual(resolver.role(for: "bugfix/sidebar", configuration: configuration)?.label, "BUGFIX")
+        XCTAssertEqual(resolver.role(for: "release/4.0", configuration: configuration)?.label, "RELEASE")
+        XCTAssertEqual(resolver.role(for: "hotfix/4.0.1", configuration: configuration)?.label, "HOTFIX")
         XCTAssertNil(resolver.role(for: "feature/", configuration: configuration))
         XCTAssertNil(resolver.role(for: "ordinary", configuration: configuration))
         XCTAssertNil(resolver.role(for: "main", configuration: GitFlowConfiguration()))
@@ -46,19 +46,36 @@ final class GitFlowLitePhase6Tests: XCTestCase {
             for: "topic/bug/fix",
             configuration: configuration
         )
-        XCTAssertEqual(role, .bugfix)
+        XCTAssertEqual(role?.label, "BUGFIX")
         XCTAssertThrowsError(try GitFlowPlanner().validate(configuration)) { error in
             XCTAssertEqual(
                 error as? GitFlowPlannerError,
-                .invalidConfiguration("Git Flow prefixes must not overlap. Choose clearly distinct prefix paths.")
+                .invalidConfiguration("Topic type prefixes must not overlap. Choose clearly distinct prefix paths.")
             )
         }
+    }
+
+    func testBranchRoleResolverUsesConfiguredNamesColorsAndBaseBranchPrecedence() {
+        var configuration = GitFlowConfiguration(isEnabled: true)
+        configuration.baseBranches.append(GitFlowBaseBranch(id: .custom(), name: "release/stable"))
+        configuration.topicTypes.append(GitFlowTopicType(
+            id: .custom(), name: "Docs", prefix: "docs/", color: .teal,
+            startBranchID: .main, finishTargetIDs: [.main], strategy: .squash, createsTag: false
+        ))
+        let resolver = GitFlowBranchRoleResolver()
+
+        let docs = resolver.role(for: "docs/readme", configuration: configuration)
+        XCTAssertEqual(docs?.label, "DOCS")
+        XCTAssertEqual(docs?.color, .teal)
+        XCTAssertEqual(resolver.role(for: "release/stable", configuration: configuration)?.label, "BASE")
+        XCTAssertNil(GitFlowPlanner().topicType(for: "release/stable", configuration: configuration))
     }
 
     func testInvalidRecoveryStateDisablesNewCommandsButNotLocalDisable() {
         let state = GitFlowCommandState(
             isEnabled: true,
-            currentKind: .feature,
+            topicTypes: GitFlowConfiguration().topicTypes,
+            currentTopicID: .feature,
             operationInProgress: false,
             hasPendingFinish: false,
             hasInvalidRecoveryState: true
@@ -101,7 +118,7 @@ final class GitFlowLitePhase6Tests: XCTestCase {
             .write(to: configurationURL)
         if case .value(let configuration) = await configurationStore.loadResult(in: repositoryURL) {
             XCTAssertEqual(configuration.schemaVersion, 1)
-            XCTAssertEqual(configuration.topicFinishStrategy, .mergeNoFastForward)
+            XCTAssertEqual(configuration.topicType(.feature)?.strategy, .mergeNoFastForward)
         } else {
             XCTFail("Expected the old configuration to decode")
         }
@@ -112,7 +129,7 @@ final class GitFlowLitePhase6Tests: XCTestCase {
         try Data(oldCheckpoint.utf8).write(to: checkpointURL)
         if case .value(let checkpoint) = await checkpointStore.loadResult(in: repositoryURL) {
             XCTAssertEqual(checkpoint.schemaVersion, 1)
-            XCTAssertEqual(checkpoint.phase, .primaryMerge)
+            XCTAssertEqual(checkpoint.step, .merge)
         } else {
             XCTFail("Expected the old checkpoint to decode")
         }
@@ -141,15 +158,15 @@ final class GitFlowLitePhase6Tests: XCTestCase {
         let sourceTip = try gitOutput(["rev-parse", "main"], in: repositoryURL)
         let checkpoint = GitFlowFinishCheckpoint(
             plan: GitFlowFinishPlan(
-                kind: .feature,
+                topicID: .feature,
                 sourceBranch: "feature/shared",
-                targetBranch: "develop",
+                targetBranches: ["develop"],
                 deleteSourceBranch: true
             ),
             sourceTip: sourceTip,
             targetResults: [],
             createdTagName: nil,
-            phase: .primaryMerge
+            step: .merge
         )
         try await GitFlowRecoveryStore().save(checkpoint, in: repositoryURL)
 
@@ -176,7 +193,7 @@ final class GitFlowLitePhase6Tests: XCTestCase {
         )
         try Data("broken".utf8).write(to: checkpointURL)
         let plan = GitFlowStartPlan(
-            kind: .feature,
+            topicID: .feature,
             branchName: "feature/blocked",
             baseBranch: "develop"
         )
@@ -207,10 +224,9 @@ final class GitFlowLitePhase6Tests: XCTestCase {
         let mainAfter = try gitOutput(["rev-parse", "main"], in: repositoryURL)
         let checkpoint = GitFlowFinishCheckpoint(
             plan: GitFlowFinishPlan(
-                kind: .release,
+                topicID: .release,
                 sourceBranch: "release/4.0",
-                targetBranch: "main",
-                secondaryTargetBranch: "develop",
+                targetBranches: ["main", "develop"],
                 tagName: nil,
                 createTag: false,
                 deleteSourceBranch: false
@@ -224,7 +240,7 @@ final class GitFlowLitePhase6Tests: XCTestCase {
                 )
             ],
             createdTagName: nil,
-            phase: .secondaryMerge
+            step: .merge
         )
         try await GitFlowRecoveryStore().save(checkpoint, in: repositoryURL)
         try runGit(["commit", "--allow-empty", "-m", "unexpected drift"], in: repositoryURL)

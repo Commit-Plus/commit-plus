@@ -49,21 +49,34 @@ final class IssueBranchNameSuggesterTests: XCTestCase {
     }
 
     func testBugsSuggestBugfixAndOtherTypesSuggestFeature() {
-        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Bug", gitFlowEnabled: true), .gitFlow(.bugfix))
-        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Defect", gitFlowEnabled: true), .gitFlow(.bugfix))
-        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Story", gitFlowEnabled: true), .gitFlow(.feature))
-        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Task", gitFlowEnabled: true), .gitFlow(.feature))
+        let topicTypes = GitFlowConfiguration().topicTypes
+        let bugfix = IssueBranchTarget.topic(id: .bugfix, name: "Bugfix")
+        let feature = IssueBranchTarget.topic(id: .feature, name: "Feature")
+        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Bug", topicTypes: topicTypes), bugfix)
+        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Defect", topicTypes: topicTypes), bugfix)
+        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Story", topicTypes: topicTypes), feature)
+        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Task", topicTypes: topicTypes), feature)
     }
 
-    func testWithoutGitFlowOnlyPlainBranchIsOffered() {
-        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Bug", gitFlowEnabled: false), .plainBranch)
-        XCTAssertEqual(IssueBranchTarget.options(gitFlowEnabled: false), [.plainBranch])
+    func testWithoutTopicTypesOnlyPlainBranchIsOffered() {
+        XCTAssertEqual(IssueBranchTarget.suggested(forIssueType: "Bug", topicTypes: []), .plainBranch)
+        XCTAssertEqual(IssueBranchTarget.options(topicTypes: []), [.plainBranch])
     }
 
-    func testGitFlowOptionsExcludeReleaseAndKeepPlainBranch() {
-        let options = IssueBranchTarget.options(gitFlowEnabled: true)
-        XCTAssertEqual(options, [.gitFlow(.feature), .gitFlow(.bugfix), .gitFlow(.hotfix), .plainBranch])
+    func testOptionsExcludeReleaseAndKeepPlainBranch() {
+        let options = IssueBranchTarget.options(topicTypes: GitFlowConfiguration().topicTypes)
         XCTAssertEqual(options.map(\.title), ["Start Feature…", "Start Bugfix…", "Start Hotfix…", "New Branch…"])
+    }
+
+    func testCustomTopicTypesSuggestTheFirstOne() {
+        let docs = GitFlowTopicType(
+            id: .custom(), name: "Docs", prefix: "docs/", color: .teal,
+            startBranchID: .main, finishTargetIDs: [.main], strategy: .squash, createsTag: false
+        )
+        XCTAssertEqual(
+            IssueBranchTarget.suggested(forIssueType: "Bug", topicTypes: [docs]),
+            .topic(id: docs.id, name: "Docs")
+        )
     }
 
     func testSuggestionSurvivesBranchSanitizerUnchanged() {

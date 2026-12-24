@@ -21,7 +21,7 @@ import SwiftUI
 enum SidebarSection: String, CaseIterable {
     case workspace = "WORKSPACE"
     case issues = "ISSUES"
-    case gitFlow = "GIT FLOW"
+    case gitFlow = "WORKFLOW"
     case branches = "BRANCHES"
     case worktrees = "WORKTREES"
     case tags = "TAGS"

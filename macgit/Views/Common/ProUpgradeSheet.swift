@@ -37,7 +37,7 @@ struct ProUpgradeSheet: View {
         (feature: "Number of devices", free: "1", pro: "3"),
         (feature: "View and manage PRs", free: "Public repositories", pro: "Full"),
         (feature: "Git LFS", free: "Public repositories", pro: "Full"),
-        (feature: "Git Flow", free: "Public & local repositories", pro: "Full"),
+        (feature: "Workflows", free: "Public & local repositories", pro: "Full"),
         (feature: "Git provider accounts", free: "1", pro: "Unlimited"),
     ]
 

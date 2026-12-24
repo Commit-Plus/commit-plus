@@ -12,7 +12,7 @@ struct HostedIssueListView: View {
     let canManageGitHubOrganizationAccess: Bool
     let onOpenAccounts: () -> Void
     let onOpenGitHubOrganizationAccess: () -> Void
-    let gitFlowEnabled: Bool
+    let topicTypes: [GitFlowTopicType]
     let onCreateBranch: (String, String, IssueBranchTarget) -> Void
     @State private var isCreatingIssue = false
     @AppStorage("hostedIssues.detailPanelWidth") private var storedDetailPanelWidth = Double(HostedIssueDetailView.defaultWidth)
@@ -334,7 +334,7 @@ struct HostedIssueListView: View {
                         controller: controller,
                         provider: provider,
                         summary: controller.detail?.summary ?? controller.items.first { $0.number == number },
-                        gitFlowEnabled: gitFlowEnabled,
+                        topicTypes: topicTypes,
                         onOpenAccounts: onOpenAccounts,
                         onCreateBranch: { summary, target in onCreateBranch(String(summary.number), summary.title, target) },
                         onClose: { controller.select(nil) }
@@ -377,7 +377,7 @@ struct HostedIssueListView: View {
         .listStyle(.inset)
         .contextMenu(forSelectionType: Int.self) { numbers in
             if let issue = issue(for: numbers), let provider {
-                HostedIssueActionsMenu(issue: issue, provider: provider, gitFlowEnabled: gitFlowEnabled) { target in
+                HostedIssueActionsMenu(issue: issue, provider: provider, topicTypes: topicTypes) { target in
                     onCreateBranch(String(issue.number), issue.title, target)
                 }
             }
@@ -396,7 +396,7 @@ struct HostedIssueListView: View {
 struct HostedIssueActionsMenu: View {
     let issue: HostedIssueSummary
     let provider: HostedIssueProvider
-    let gitFlowEnabled: Bool
+    let topicTypes: [GitFlowTopicType]
     let onCreateBranch: (IssueBranchTarget) -> Void
 
     var body: some View {
@@ -408,19 +408,19 @@ struct HostedIssueActionsMenu: View {
             HostedIssueClipboard.copy("\(provider.reference(for: issue.number)) \(issue.title)")
         }
         Divider()
-        HostedIssueBranchMenu(issue: issue, gitFlowEnabled: gitFlowEnabled, onCreateBranch: onCreateBranch)
+        HostedIssueBranchMenu(issue: issue, topicTypes: topicTypes, onCreateBranch: onCreateBranch)
     }
 }
 
 struct HostedIssueBranchMenu: View {
     let issue: HostedIssueSummary
-    let gitFlowEnabled: Bool
+    let topicTypes: [GitFlowTopicType]
     let onCreateBranch: (IssueBranchTarget) -> Void
 
     var body: some View {
         let typeName = issue.workItemType ?? (issue.labels.contains { $0.name.lowercased() == "bug" } ? "Bug" : "")
-        let suggested = IssueBranchTarget.suggested(forIssueType: typeName, gitFlowEnabled: gitFlowEnabled)
-        let others = IssueBranchTarget.options(gitFlowEnabled: gitFlowEnabled).filter { $0 != suggested }
+        let suggested = IssueBranchTarget.suggested(forIssueType: typeName, topicTypes: topicTypes)
+        let others = IssueBranchTarget.options(topicTypes: topicTypes).filter { $0 != suggested }
         if others.isEmpty {
             Button("Create Branch…") { onCreateBranch(suggested) }
         } else {
