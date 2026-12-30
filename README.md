@@ -22,7 +22,8 @@
   <a href="https://commitplus.app/" target="_blank">Website</a> •
   <a href="https://x.com/commitplus" target="_blank">X</a> •
   <a href="https://github.com/Commit-Plus/commit-plus/releases/latest" target="_blank">Download</a> •
-  <a href="https://docs.commitplus.app/" target="_blank">Documentation</a>
+  <a href="https://docs.commitplus.app/" target="_blank">Documentation</a> •
+  <a href="https://commitplus.app/sponsors" target="_blank">Sponsor</a>
 </p>
 
 ---
@@ -129,6 +130,10 @@ Install it from **Settings → General → Command Line**. The command opens the
 - **macOS**: 26.2+
 - **Xcode**: 26.2+ (to build from source)
 - **Git**: Installed on the system (Homebrew or Xcode Command Line Tools)
+
+## Sponsors
+
+Commit+ is free, open source and built by one independent developer. If it is useful to you, you can support its development on [GitHub Sponsors](https://github.com/sponsors/Tranthanh98) or [Ko-fi](https://ko-fi.com/thanhtran2412). Sponsors can have their name or logo listed here and on the website. See the [sponsors page](https://commitplus.app/sponsors) for details.
 
 ## Contributing
 
