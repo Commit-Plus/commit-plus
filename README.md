@@ -42,22 +42,14 @@ Commit+ does not try to be another coding agent. It is the place where you **sup
 
 ## Built for agent-driven development
 
-### Available now
-
 - **Checkpoints and rewind**: While a repository is open, Commit+ automatically snapshots your working tree as files change, including untracked files and staged changes. Browse the timeline, see what an agent changed and when, and restore everything or only the files you pick. Every restore is protected by a safety checkpoint and can be undone. Checkpoints never touch branches, history, or remotes. Create a named one with `Shift+Cmd+K` before a big agent run. See [Checkpoints](https://docs.commitplus.app/features/checkpoints).
 - **Undo for Git actions**: Undo and redo commits, stashes, discards, branch operations, history rewrites, and supported remote actions, with precondition checks before anything destructive runs.
-- **Worktrees for parallel agents**: Create, label, move, lock, and remove worktrees from the sidebar, each with its own independent checkpoint timeline. Workflow topics can start directly in a new worktree.
+- **Worktrees & Worktree Dashboard**: Create, label, move, lock, and remove worktrees from the sidebar, each with its own independent checkpoint timeline. Open **Repository → Worktree Dashboard** to see every worktree side by side — base branch, ahead/behind, diff size, recent agent activity, overlapping files, and conflict previews — and land or discard worktrees with undo.
+- **Review Changes for large diffs**: Inspect large agent changes hunk by hunk with risk highlights (deleted or skipped tests, CI/build config, lockfiles, entitlements, possible secrets, and more), per-hunk accept/reject with undo, **Split into Commits** to break one large change into reviewable commits, and optional AI explanations and commit suggestions.
+- **Agent integration over MCP**: Built-in Model Context Protocol server so Claude Code, Codex, Cursor, VS Code, GitHub Copilot CLI, Gemini CLI, Antigravity, and OpenCode can read status, diffs, and history, create checkpoints, and commit, restore, or undo through Commit+'s safety layer. Connect a client from **Settings → MCP**.
+- **AI provenance**: Show which commits were AI-assisted in History, commit details, and Blame using configurable detection rules, with filters in History.
 - **Repository AI with guardrails**: Ask questions about your repository and let the assistant run Git actions only through typed tools, policies, and your confirmation. Bring your own key (OpenAI, Gemini, Claude, DeepSeek, OpenRouter), use Apple Intelligence, or use a local Claude Code or Codex CLI.
 - **Agent-friendly by design**: Background reads never take Git's index lock, so agents and terminals keep running Git commands while Commit+ is open. The `commit` CLI opens any repository or worktree from Terminal.
-
-### Coming soon
-
-These are planned and tracked in the [roadmap](https://github.com/Commit-Plus/commit-plus/issues/99). Feedback is welcome on each issue.
-
-- **Worktree dashboard** ([#95](https://github.com/Commit-Plus/commit-plus/issues/95)): see which agents are active, how far each worktree has diverged, how big each diff is, and whether two agents' work will conflict before you land it.
-- **Review mode for large diffs** ([#96](https://github.com/Commit-Plus/commit-plus/issues/96)): risk highlights for deleted tests, CI, config, and secrets; per-hunk accept and reject; and splitting one huge agent change into reviewable commits.
-- **Agent integration through MCP and the `commit` CLI** ([#97](https://github.com/Commit-Plus/commit-plus/issues/97)): let agents create checkpoints, commit with your rules, and undo through Commit+'s safety layer, with every action visible in the app.
-- **AI provenance** ([#98](https://github.com/Commit-Plus/commit-plus/issues/98)): show which commits were AI-assisted in History, commit details, and blame, with filters.
 
 ## Installation
 
